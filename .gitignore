@@ -223,4 +223,6 @@ data/*
 !data/README.md
 
 # Outputs
-figures/
+tests/
+**/shared_predictions.csv
+**/shared_log.txt
