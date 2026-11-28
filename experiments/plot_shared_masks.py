@@ -1,17 +1,18 @@
+import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-from experiments.london_data import RESULTS, ROOT, load_london
-from graph_vpint.analysis import summarise
 from graph_vpint.masks import load_masks
+from graph_vpint.analysis import summarise
+from experiments.prepare.london_data import RESULTS, ROOT, load_london
 
 BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = "#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"
 GREY, LIGHT = "#52514e", "#c3c2b7"
 
 METHODS = {
-    "SD same_road k=2": ("Graph VPint SD, same-road graph", BLUE, "-"),
-    "WP-additive same_road k=2": ("Graph VPint WP-additive, same-road graph", ORANGE, "-"),
-    "SD symmetric k=8": ("Graph VPint SD, 8 nearest (straight line)", AQUA, "-"),
+    "SD road graph": ("Graph VPint SD, road graph (ours)", BLUE, "-"),
+    "WP-additive road graph": ("Graph VPint WP-additive, road graph (ours)", ORANGE, "-"),
+    "SD straight-line graph": ("Graph VPint SD, 16 nearest (ours)", AQUA, "-"),
     "same-road mean": ("same-road mean", VIOLET, "--"),
     "feature alone": ("feature alone (category average)", RED, "--"),
     "kriging + feature": ("kriging + feature", YELLOW, "--"),
@@ -46,6 +47,28 @@ def figure_mae(runs):
     return fig
 
 
+def figure_ablation(runs):
+    """Ablation: WP-additive minus SD on the same road graph, one dot per mask (below 0 = WP-additive's update rule is better)."""
+    wide = runs.pivot_table(index=["mask_type", "missing", "seed"], columns="method", values="mae")
+    difference = (wide["WP-additive on SD graph"] - wide["SD road graph"]).reset_index(name="difference")
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True)
+    for ax, mask_type in zip(axes, ("random", "clustered")):
+        rows = difference[difference["mask_type"] == mask_type]
+        offset = np.linspace(-2.5, 2.5, 10)
+        for missing, group in rows.groupby("missing"):
+            ax.scatter(100 * missing + offset[:len(group)], group["difference"], s=36, color=np.where(group["difference"] < 0, ORANGE, BLUE), zorder=3)
+            ax.plot([100 * missing - 6, 100 * missing + 6], [group["difference"].mean()] * 2, color=GREY, linewidth=2)
+        ax.axhline(0, color=GREY, linestyle="--", linewidth=1)
+        style(ax, f"{mask_type.capitalize()} gaps")
+    axes[0].set_ylabel("MAE of WP-additive minus MAE of SD\n(same graph, below 0 = WP-additive better)")
+    axes[0].scatter([], [], color=ORANGE, label="WP-additive better on this mask")
+    axes[0].scatter([], [], color=BLUE, label="SD better on this mask")
+    axes[0].plot([], [], color=GREY, linewidth=2, label="mean over 10 masks")
+    fig.tight_layout()
+    fig.legend(*axes[0].get_legend_handles_labels(), fontsize=8, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=3, frameon=False)
+    return fig
+
+
 def figure_masks(df, masks):
     """Where the hidden points are: one random and one clustered mask at 50% missing."""
     coords = df[["easting", "northing"]].to_numpy(dtype=float) / 1000
@@ -69,8 +92,9 @@ def main():
     masks, _ = load_masks(ROOT / "masks" / "london_2024.npz")
     OUT.mkdir(parents=True, exist_ok=True)
     figure_mae(runs).savefig(OUT / "shared_masks_mae.png", dpi=150, bbox_inches="tight")
+    figure_ablation(runs).savefig(OUT / "ablation_update_rule.png", dpi=150, bbox_inches="tight")
     figure_masks(load_london(), masks).savefig(OUT / "shared_masks_examples.png", dpi=150, bbox_inches="tight")
-    print(f"Saved {OUT / 'shared_masks_mae.png'} and {OUT / 'shared_masks_examples.png'}")
+    print(f"Saved shared_masks_mae.png, ablation_update_rule.png and shared_masks_examples.png to {OUT}")
 
 
 if __name__ == "__main__":

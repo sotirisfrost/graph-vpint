@@ -1,31 +1,20 @@
 import numpy as np
 import pandas as pd
 
-from experiments.london_data import RESULTS, ROOT, load_london
+from experiments.evaluate.run_shared_masks import build_graphs, methods
+from experiments.prepare.london_data import RESULTS, ROOT, load_london
 from graph_vpint.diagnostics import graph_report
-from graph_vpint.graphs import knn_graph, same_road_graph
 from graph_vpint.masks import load_masks, save_masks
-from graph_vpint.propagation import propagate
-from graph_vpint.tuning import tune_gamma
 
-TOL = 1e-7
 MASKS = ROOT / "masks" / "london_2024.npz"
 PILOT = {"mask_type": "random", "missing": 0.5, "seed": 0}
 OUT_MASK = ROOT / "masks" / "pilot.npz"
 OUT_PREDICTIONS = RESULTS / "pilot_predictions_graph.csv"
-
-
-def predict_sd(adj, y_known, known, seed):
-    """SD-MRP with gamma tuned on the known points only."""
-    gamma = tune_gamma(adj, y_known, known, seed=seed, tol=TOL).best
-    result = propagate(adj, y_known, known, gamma=gamma, tol=TOL)
-    if not result.converged:
-        raise ValueError(f"SD-MRP did not converge ({result.stop_reason})")
-    return result.estimates, gamma
+GRAPH_OF = {"SD road graph": "sd_road", "WP-additive road graph": "wp_road", "SD straight-line graph": "straight"}  # our methods and the graph each one uses (tuned settings from run_shared_masks)
 
 
 def main():
-    """Save the pilot split and the graph SD-MRP predictions on it, for Sude's RQ2 comparison."""
+    """Save the pilot split and our predictions on it with the tuned settings, for Sude's RQ2 comparison."""
     df = load_london(log_scale=True)
     ids = df["count_point_id"].to_numpy()
     masks, mask_ids = load_masks(MASKS)
@@ -40,19 +29,21 @@ def main():
 
     coords = df[["easting", "northing"]].to_numpy(dtype=float)
     y = df["traffic"].to_numpy(dtype=float)
-    known = mask["known"]
-    hidden = ~known
+    road_names = df["road_name"].astype(str).to_numpy()
+    known, hidden = mask["known"], ~mask["known"]
     y_known = np.where(known, y, np.nan)
-    graphs = {"SD same_road k=2": same_road_graph(coords, df["road_name"].to_numpy(), 2), "SD symmetric k=8": knn_graph(coords, 8, "symmetric")}
+    graphs = build_graphs(coords, road_names)
+    to_run = methods(coords, road_names, df["road_category"].astype(str).to_numpy(), graphs)
 
     tables = []
-    for method, adj in graphs.items():
-        estimates, gamma = predict_sd(adj, y_known, known, mask["seed"])
+    for method, graph in GRAPH_OF.items():
+        estimates, outcome, _ = to_run[method](y_known, known, mask["seed"])
+        if outcome != "tolerance":
+            raise ValueError(f"{method} did not converge ({outcome})")
         reachable = np.ones(len(df), dtype=bool)
-        reachable[graph_report(adj, known).unreachable_missing] = False
+        reachable[graph_report(graphs[graph], known).unreachable_missing] = False
         tables.append(pd.DataFrame({"mask_index": index[0], "mask_type": mask["mask_type"], "missing": mask["missing"], "seed": mask["seed"], "method": method, "count_point_id": ids[hidden], "estimate": estimates[hidden], "observed": y[hidden], "reachable": reachable[hidden]}))
-        mae = np.mean(np.abs(estimates[hidden] - y[hidden]))
-        print(f"{method}: gamma {gamma}, MAE {mae:.3f}, {int((~reachable[hidden]).sum())} hidden points no known point can reach")
+        print(f"{method}: MAE {np.mean(np.abs(estimates[hidden] - y[hidden])):.3f}, {int((~reachable[hidden]).sum())} hidden points no known point can reach")
 
     OUT_PREDICTIONS.parent.mkdir(parents=True, exist_ok=True)
     pd.concat(tables, ignore_index=True).to_csv(OUT_PREDICTIONS, index=False)

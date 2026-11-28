@@ -3,10 +3,10 @@ import numpy as np
 import pandas as pd
 
 from baselines import idw, ordinary_kriging, same_road_mean, tune_idw_power
-from experiments.london_data import RESULTS, ROOT, category_mean_feature, load_london
+from experiments.prepare.london_data import RESULTS, ROOT, category_mean_feature, load_london
 from graph_vpint.analysis import holm, paired_test, summarise
 from graph_vpint.diagnostics import graph_report
-from graph_vpint.graphs import knn_graph, same_road_graph
+from graph_vpint.graphs import combine_graphs, knn_graph, same_road_graph
 from graph_vpint.masks import load_masks
 from graph_vpint.priors import group_mean_prior
 from graph_vpint.propagation import propagate, propagate_with_prior
@@ -17,8 +17,17 @@ MASKS = ROOT / "masks" / "london_2024.npz"
 OUT_PREDICTIONS = RESULTS / "shared_predictions.csv"
 OUT_RUNS = RESULTS / "shared_runs.csv"
 OUT_TESTS = RESULTS / "shared_tests.csv"
-OURS = "SD same_road k=2"
 BASELINES = ("feature alone", "IDW", "kriging", "same-road mean", "kriging + feature")
+
+# tuning settings (shared masks)
+SD_ROAD_K = 4 # same road neighbours for SD, WP-additive
+WP_ROAD_K, WP_LINK_K = 4, 2 # neighbours on same road + straight-line links
+STRAIGHT_K = 16 # symmetric nearest-neighbour graph
+IDW_K = 16
+VARIOGRAM = "spherical"
+
+# paired tests (each method vs every baseline and update rules compared on same graph)
+COMPARISONS = [("SD road graph", b) for b in BASELINES] + [("WP-additive road graph", b) for b in BASELINES] + [("WP-additive on SD graph", "SD road graph")]
 
 
 def sd(adj, y_known, known, seed):
@@ -35,20 +44,28 @@ def wp_additive(adj, y_known, known, seed, prior_function):
     return result.estimates, result.stop_reason, result.n_iterations
 
 
+def build_graphs(coords, road_names):
+    """The graphs with the tuned settings: road graph for SD, road graph plus links for WP-additive, straight-line graph."""
+    road = same_road_graph(coords, road_names, SD_ROAD_K)
+    wp_road = combine_graphs(same_road_graph(coords, road_names, WP_ROAD_K), knn_graph(coords, WP_LINK_K, "symmetric"))
+    return {"sd_road": road, "wp_road": wp_road, "straight": knn_graph(coords, STRAIGHT_K, "symmetric")}
+
+
 def methods(coords, road_names, categories, graphs):
     """Name -> function (y_known, known, seed) -> (estimates, outcome, iterations) for every method we compare."""
     feature = category_mean_feature(categories)
     road_prior = group_mean_prior(road_names, categories)
     baseline = lambda estimates: (estimates, "baseline", 0)
     return {
-        "SD same_road k=2": lambda y, known, seed: sd(graphs["same_road"], y, known, seed),
-        "SD symmetric k=8": lambda y, known, seed: sd(graphs["symmetric"], y, known, seed),
-        "WP-additive same_road k=2": lambda y, known, seed: wp_additive(graphs["same_road"], y, known, seed, road_prior),
+        "SD road graph": lambda y, known, seed: sd(graphs["sd_road"], y, known, seed),
+        "WP-additive road graph": lambda y, known, seed: wp_additive(graphs["wp_road"], y, known, seed, road_prior),
+        "WP-additive on SD graph": lambda y, known, seed: wp_additive(graphs["sd_road"], y, known, seed, road_prior),
+        "SD straight-line graph": lambda y, known, seed: sd(graphs["straight"], y, known, seed),
         "feature alone": lambda y, known, seed: baseline(np.where(known, y, feature(known, y))),
-        "IDW": lambda y, known, seed: baseline(idw(coords, y, known, power=tune_idw_power(coords, y, known, seed=seed))),
-        "kriging": lambda y, known, seed: baseline(ordinary_kriging(coords, y, known)),
+        "IDW": lambda y, known, seed: baseline(idw(coords, y, known, power=tune_idw_power(coords, y, known, k=IDW_K, seed=seed), k=IDW_K)),
+        "kriging": lambda y, known, seed: baseline(ordinary_kriging(coords, y, known, variogram_model=VARIOGRAM)),
         "same-road mean": lambda y, known, seed: baseline(same_road_mean(road_names, y, known, fallback=feature(known, y))),
-        "kriging + feature": lambda y, known, seed: baseline(ordinary_kriging(coords, y, known, trend=feature(known, y))),
+        "kriging + feature": lambda y, known, seed: baseline(ordinary_kriging(coords, y, known, variogram_model=VARIOGRAM, trend=feature(known, y)))
     }
 
 
@@ -63,7 +80,7 @@ def main():
     coords = df[["easting", "northing"]].to_numpy(dtype=float)
     y = df["traffic"].to_numpy(dtype=float)
     road_names = df["road_name"].astype(str).to_numpy()
-    graphs = {"same_road": same_road_graph(coords, road_names, 2), "symmetric": knn_graph(coords, 8, "symmetric")}
+    graphs = build_graphs(coords, road_names)
     to_run = methods(coords, road_names, df["road_category"].astype(str).to_numpy(), graphs)
 
     predictions, runs = [], []
@@ -72,7 +89,7 @@ def main():
         known, labels = mask["known"], {"mask_index": i, "mask_type": mask["mask_type"], "missing": mask["missing"], "seed": mask["seed"]}
         hidden = ~known
         y_known = np.where(known, y, np.nan)
-        unreachable = graph_report(graphs["same_road"], known).unreachable_missing
+        unreachable = graph_report(graphs["sd_road"], known).unreachable_missing
         for name, method in to_run.items():
             estimates, outcome, iterations = method(y_known, known, mask["seed"])
             error = estimates[hidden] - y[hidden]
@@ -92,14 +109,14 @@ def main():
 
     tests = []
     for mask_type, group in runs.groupby("mask_type", sort=False):
-        for baseline in BASELINES:
-            table = paired_test(group, {"method": OURS}, {"method": baseline})
-            tests.append(table.assign(mask_type=mask_type, ours=OURS, baseline=baseline))
+        for ours, baseline in COMPARISONS:
+            table = paired_test(group, {"method": ours}, {"method": baseline})
+            tests.append(table.assign(mask_type=mask_type, ours=ours, baseline=baseline))
     tests = pd.concat(tests, ignore_index=True)
-    tests["p_holm"] = tests.groupby("mask_type")["p_value"].transform(holm)  # one family of tests per mask type (over all 30 tests, 10 masks could never reach p < 0.05)
+    tests["p_holm"] = tests.groupby(["mask_type", "ours"])["p_value"].transform(holm)
     tests = tests[["mask_type", "missing", "ours", "baseline", "pairs", "mae_a", "mae_b", "difference", "a_better", "p_value", "p_holm"]]
     tests.to_csv(OUT_TESTS, index=False)
-    print(f"\nPaired Wilcoxon tests over the 10 masks (a = {OURS}, negative difference = a is better, Holm-corrected within each mask type):")
+    print("\nPaired Wilcoxon tests over the 10 masks (negative difference = a is better, Holm-corrected within each method and mask type):")
     print(tests.round(4).to_string(index=False))
     print(f"\nSaved {OUT_RUNS}, {OUT_PREDICTIONS} and {OUT_TESTS}")
 

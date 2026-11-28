@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from experiments.london_data import ROOT, load_london
+from experiments.prepare.london_data import ROOT, load_london
 from graph_vpint.graphs import knn_graph
 from graph_vpint.masks import check_masks, hidden_neighbour_share, load_masks, make_masks, save_masks
 

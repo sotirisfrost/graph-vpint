@@ -27,9 +27,29 @@ pip install -r requirements.txt
 |---|---|
 | `data/` | Downloaded CSVs (not committed) and a README on where to get them |
 | `notebooks/` | Data exploration |
-| `graph_vpint/` | Our method: graph construction, propagation, weights |
-| `baselines/` | IDW, kriging, original grid VPint |
-| `experiments/` | Experiment scripts |
+| `graph_vpint/` | Our method: graph construction, propagation (SD-MRP, WP-MRP, WP-additive), tuning, convergence, masks, paired tests |
+| `baselines/` | Feature alone, IDW, kriging, same-road mean |
+| `experiments/prepare/` | Loading the London points, the shared test and tuning masks, the pilot split for the grid comparison |
+| `experiments/evaluate/` | Tuning the settings, the main run on the test masks, the walk-length check, the neighbour correlation |
+| `experiments/` | `plot_shared_masks.py`: the figures |
+| `masks/` | Shared test masks, tuning masks and the pilot split |
+| `results/results_637/` | Main results on the 637 count points measured on their own link (tuning, figures) |
+| `results/results_709/` | Sensitivity run on all 709 counted points |
+| `tests/` | Unit tests |
+
+## Running
+
+Run everything from the repository root, as modules:
+
+```bash
+python -m experiments.prepare.make_masks # shared test masks (seeds 0-9)
+python -m experiments.evaluate.tune_settings sd_road # one family of settings on the tuning masks (wp_road, sd_knn, idw, kriging)
+python -m experiments.evaluate.tune_settings # tuning summary
+python -m experiments.evaluate.run_shared_masks # main run on test masks with tuned settings
+python -m experiments.prepare.make_pilot # pilot split and our predictions on it (grid comparison)
+python -m experiments.evaluate.neighbour_correlation # how similar neighbours are (straight line vs same road)
+python -m experiments.plot_shared_masks # figures
+```
 
 ## Licence
 

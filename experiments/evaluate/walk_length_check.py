@@ -2,16 +2,16 @@ import sys
 import numpy as np
 import pandas as pd
 
-from experiments.london_data import RESULTS, load_london
-from experiments.run_shared_masks import methods
-from graph_vpint.graphs import knn_graph, same_road_graph
+from experiments.prepare.london_data import RESULTS, load_london
+from experiments.evaluate.run_shared_masks import build_graphs, methods
+from graph_vpint.graphs import knn_graph
 from graph_vpint.masks import clustered_mask, hidden_neighbour_share
 
-FRACTIONS = (0.2, 0.5, 0.8)
-SEEDS = range(10)
-WALK_K = 8
+FRACTIONS = (0.2, 0.5, 0.8) # fractions of points to hide in clustered masks
+SEEDS = range(10) # random seeds for masks
+WALK_K = 8 # nearest neighbours for walk graph (clustered masks)
 OUT = RESULTS / "walk_length_check.csv"
-KEY_METHODS = ("SD same_road k=2", "WP-additive same_road k=2", "same-road mean", "feature alone", "kriging + feature", "SD symmetric k=8")
+KEY_METHODS = ("SD road graph", "WP-additive road graph", "same-road mean", "feature alone", "kriging + feature", "SD straight-line graph")
 
 
 def run(walk_length):
@@ -21,7 +21,7 @@ def run(walk_length):
     y = df["traffic"].to_numpy(dtype=float)
     road_names = df["road_name"].astype(str).to_numpy()
     walk_graph = knn_graph(coords, WALK_K, "symmetric")
-    graphs = {"same_road": same_road_graph(coords, road_names, 2), "symmetric": walk_graph}
+    graphs = build_graphs(coords, road_names)
     to_run = {name: method for name, method in methods(coords, road_names, df["road_category"].astype(str).to_numpy(), graphs).items() if name in KEY_METHODS}
 
     rows = []
@@ -38,7 +38,7 @@ def run(walk_length):
 
 
 def main():
-    """Run one walk length per call (python -m experiments.walk_length_check 5), then summarise everything saved so far (no argument)."""
+    """Run one walk length per call (python -m experiments.evaluate.walk_length_check 5), then summarise everything saved so far (no argument)."""
     if len(sys.argv) > 1:
         new = run(int(sys.argv[1]))
         old = pd.read_csv(OUT) if OUT.exists() else pd.DataFrame()
@@ -55,7 +55,7 @@ def main():
     print("\nMAE (log traffic), mean over 10 masks:")
     print(results.pivot_table(index=["method"], columns=["walk_length", "missing"], values="mae").round(3).loc[list(KEY_METHODS)])
     wide = results.pivot_table(index=["walk_length", "missing", "seed"], columns="method", values="mae")
-    wins = (wide["SD same_road k=2"] < wide["same-road mean"]).groupby(level=["walk_length", "missing"]).sum().unstack()
+    wins = (wide["SD road graph"] < wide["same-road mean"]).groupby(level=["walk_length", "missing"]).sum().unstack()
     print("\nMasks (of 10) where SD on the road graph beats the same-road mean:")
     print(wins)
 
