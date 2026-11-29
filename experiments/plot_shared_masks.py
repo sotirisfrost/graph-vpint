@@ -1,10 +1,12 @@
+import sys
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
 from graph_vpint.masks import load_masks
 from graph_vpint.analysis import summarise
-from experiments.prepare.london_data import RESULTS, ROOT, load_london
+from experiments.prepare.london_data import load_london
+from experiments.evaluate.run_shared_masks import POINT_SETS
 
 BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = "#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"
 GREY, LIGHT = "#52514e", "#c3c2b7"
@@ -18,11 +20,10 @@ METHODS = {
     "feature alone": ("feature alone (category average)", RED, "--"),
     "kriging + feature": ("kriging + feature", YELLOW, "--"),
     "IDW": ("IDW", GREEN, "--")
-}  # plain kriging is left out of the figure (8 colours at most): it sits with IDW and the straight-line graph, see shared_runs.csv
-ABLATION = {"WP-additive on SD graph": "WP-additive", "road-aware on SD graph": "road-aware"}  # rules compared with SD on SD's graph
+}
 
-OUT = RESULTS / "figures"
-
+GRAPHS = {f"{mode} k={k}": (colour, line) for k, colour in ((4, GREEN), (8, YELLOW), (16, VIOLET)) for mode, line in (("symmetric", "-"), ("mutual", "--"))}
+ABLATION = {"WP-additive on SD graph": "WP-additive", "road-aware on SD graph": "road-aware"}
 
 def style(ax, title):
     """Shared look of the panels."""
@@ -70,6 +71,38 @@ def figure_ablation(runs):
     return fig
 
 
+def figure_graphs(sensitivity):
+    """RQ3: MAE of SD (top) and road-aware (bottom) on every straight-line graph and on the road graph, random and clustered gaps."""
+    table = sensitivity.groupby(["rule", "graph", "mask_type", "missing"])["mae"].agg(["mean", "std"]).reset_index()
+    fig, axes = plt.subplots(2, 2, figsize=(12, 8.4), sharey=True)
+    for row, rule in zip(axes, ("SD", "road-aware")):
+        for ax, mask_type in zip(row, ("random", "clustered")):
+            for graph, (colour, line, width) in {**{g: (c, l, 1.5) for g, (c, l) in GRAPHS.items()}, "road graph": (BLUE, "-", 2.5)}.items():
+                rows = table[(table["rule"] == rule) & (table["graph"] == graph) & (table["mask_type"] == mask_type)].sort_values("missing")
+                ax.errorbar(100 * rows["missing"], rows["mean"], yerr=rows["std"], label=graph, color=colour, linestyle=line, marker="o", markersize=5, linewidth=width, capsize=3, elinewidth=1)
+            style(ax, f"{rule}, {mask_type} gaps")
+        row[0].set_ylabel("MAE (log traffic), mean ± sd over 10 masks")
+    fig.tight_layout()
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), fontsize=8, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=4, frameon=False)
+    return fig
+
+
+def figure_unreachable(sensitivity):
+    """RQ3: hidden points with no known point in their group, per graph (only the road graph and mutual k=4 have any)."""
+    table = sensitivity[sensitivity["rule"] == "SD"].groupby(["graph", "missing"])["unreachable_hidden"].agg(["mean", "std"]).reset_index()
+    hidden = sensitivity.groupby("missing")["n_test"].mean()
+    fig, ax = plt.subplots(figsize=(6.5, 4.5))
+    for graph, colour in (("road graph", BLUE), ("mutual k=4", GREEN)):
+        rows = table[table["graph"] == graph].sort_values("missing")
+        ax.errorbar(100 * rows["missing"], rows["mean"], yerr=rows["std"], label=f"{graph} ({sensitivity.loc[sensitivity['graph'] == graph, 'components'].iloc[0]} groups)", color=colour, marker="o", linewidth=2, capsize=3)
+    ax.plot(100 * hidden.index, hidden.values, color=LIGHT, linestyle=":", label="all hidden points")
+    style(ax, "Hidden points no known point can reach")
+    ax.set_ylabel("points, mean ± sd over 20 masks")
+    ax.legend(fontsize=8, frameon=False)
+    fig.tight_layout()
+    return fig
+
+
 def figure_masks(df, masks):
     """Where the hidden points are: one random and one clustered mask at 50% missing."""
     coords = df[["easting", "northing"]].to_numpy(dtype=float) / 1000
@@ -87,16 +120,21 @@ def figure_masks(df, masks):
     return fig
 
 
-def main():
-    """Make the figures from results/shared_runs.csv and the shared masks."""
-    runs = pd.read_csv(RESULTS / "shared_runs.csv")
-    masks, _ = load_masks(ROOT / "masks" / "london_2024.npz")
-    OUT.mkdir(parents=True, exist_ok=True)
-    figure_mae(runs).savefig(OUT / "shared_masks_mae.png", dpi=150, bbox_inches="tight")
-    figure_ablation(runs).savefig(OUT / "ablation_update_rule.png", dpi=150, bbox_inches="tight")
-    figure_masks(load_london(), masks).savefig(OUT / "shared_masks_examples.png", dpi=150, bbox_inches="tight")
-    print(f"Saved shared_masks_mae.png, ablation_update_rule.png and shared_masks_examples.png to {OUT}")
+def main(point_set="637"):
+    """Make the figures from shared_runs.csv, graph_sensitivity.csv (637 only) and the shared masks (point_set 637 or 709)."""
+    measured_only, mask_file, results = POINT_SETS[point_set]
+    out = results / "figures"
+    out.mkdir(parents=True, exist_ok=True)
+    runs = pd.read_csv(results / "shared_runs.csv")
+    masks, _ = load_masks(mask_file)
+    figures = {"shared_masks_mae.png": figure_mae(runs), "ablation_update_rule.png": figure_ablation(runs), "shared_masks_examples.png": figure_masks(load_london(measured_only=measured_only), masks)}
+    if (results / "graph_sensitivity.csv").exists():
+        sensitivity = pd.read_csv(results / "graph_sensitivity.csv")
+        figures.update({"graph_sensitivity_mae.png": figure_graphs(sensitivity), "graph_unreachable.png": figure_unreachable(sensitivity)})
+    for name, fig in figures.items():
+        fig.savefig(out / name, dpi=150, bbox_inches="tight")
+    print(f"Saved {', '.join(figures)} to {out}")
 
 
 if __name__ == "__main__":
-    main()
+    main(*sys.argv[1:])

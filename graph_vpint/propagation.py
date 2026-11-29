@@ -3,7 +3,7 @@ import scipy.sparse as sp
 from dataclasses import dataclass, field
 from scipy.sparse.csgraph import connected_components
 
-from .graphs import anchored_graph
+from .graphs import anchored_graph, prior_nodes_graph
 
 
 @dataclass
@@ -89,7 +89,7 @@ def propagate(adj, y, known, gamma=0.9, tol=1e-4, max_iterations=10000, init=Non
 
         with np.errstate(over="ignore", invalid="ignore"):
             change = np.mean(np.abs(new - estimates))
-            scale = np.mean(estimates)
+            scale = np.mean(np.abs(estimates))
         if not (np.all(np.isfinite(new)) and np.isfinite(change) and np.isfinite(scale)):
             deltas.append(np.inf)
             estimates = new
@@ -131,14 +131,10 @@ def propagate_anchored(adj, y, known, prior, shrink, tol=1e-4, max_iterations=10
     adj, y, known = _check_inputs(adj, y, known)
     n = y.shape[0]
     prior = np.asarray(prior, dtype=float).ravel()
-    shrink = np.broadcast_to(np.asarray(shrink, dtype=float), (n,))
     if prior.shape[0] != n or not np.all(np.isfinite(prior)):
         raise ValueError(f"prior must be a finite array with one value per node ({n})")
-    if not np.all(np.isfinite(shrink)) or np.any(shrink < 0):
-        raise ValueError("shrink must be finite and not negative")
 
-    links = sp.diags(shrink)
-    bigger = sp.bmat([[adj, links], [links, None]], format="csr")
+    bigger = prior_nodes_graph(adj, shrink)
     start = np.append(np.where(known, y, prior), prior)
     result = propagate(bigger, np.append(np.where(known, y, np.nan), prior), np.append(known, np.ones(n, dtype=bool)), gamma=1.0, tol=tol, max_iterations=max_iterations, init=start)
     result.estimates = result.estimates[:n]

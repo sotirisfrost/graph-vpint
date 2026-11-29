@@ -2,11 +2,12 @@ import numpy as np
 import pandas as pd
 
 from experiments.evaluate.run_shared_masks import SD_ROAD_K, STRAIGHT_K
-from experiments.prepare.london_data import load_london
+from experiments.prepare.london_data import RESULTS, load_london
 from graph_vpint.graphs import knn_graph, same_road_graph
 
 STRAIGHT_KS = sorted({1, 4, 8, STRAIGHT_K})
 ROAD_KS = sorted({1, 2, SD_ROAD_K})
+OUT = RESULTS / "neighbour_correlation.csv"
 
 
 def neighbour_mean(adj, values):
@@ -65,13 +66,16 @@ def report(measured_only):
     mi, p = morans_i(knn_graph(coords, 8, "symmetric"), y)
     mi_residual, p_residual = morans_i(knn_graph(coords, 8, "symmetric"), residual)
     print(f"Moran's I (8 nearest, straight line): traffic {mi:.3f} (p = {p:.3f}), after category {mi_residual:.3f} (p = {p_residual:.3f})")
+    rows.append({"neighbours": "road category mean (leave one out)", "points_with_neighbours": len(df), "corr_traffic": round(r_category, 3), "corr_after_category": np.nan})
+    rows.append({"neighbours": "Moran's I, 8 nearest (straight line)", "points_with_neighbours": len(df), "corr_traffic": round(mi, 3), "corr_after_category": round(mi_residual, 3)})
+    return pd.DataFrame(rows).assign(point_set=len(df))
 
 
 def main():
     """Neighbour correlation on the main set (637 points) and, for comparison, on all 709 counted points."""
     pd.set_option("display.width", 160)
-    report(measured_only=True)
-    report(measured_only=False)
+    pd.concat([report(measured_only=True), report(measured_only=False)], ignore_index=True).to_csv(OUT, index=False)
+    print(f"\nSaved {OUT}")
 
 
 if __name__ == "__main__":

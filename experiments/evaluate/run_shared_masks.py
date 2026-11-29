@@ -1,3 +1,4 @@
+import sys
 import time
 import numpy as np
 import pandas as pd
@@ -14,9 +15,7 @@ from graph_vpint.tuning import tune_gamma, tune_shrink
 
 TOL = 1e-7
 MASKS = ROOT / "masks" / "london_2024.npz"
-OUT_PREDICTIONS = RESULTS / "shared_predictions.csv"
-OUT_RUNS = RESULTS / "shared_runs.csv"
-OUT_TESTS = RESULTS / "shared_tests.csv"
+POINT_SETS = {"637": (True, MASKS, RESULTS), "709": (False, ROOT / "results" / "results_709" / "masks" / "london_2024.npz", ROOT / "results" / "results_709")} # measured_only, masks, output folder
 BASELINES = ("feature alone", "IDW", "kriging", "same-road mean", "kriging + feature")
 
 # tuning settings (shared masks)
@@ -91,11 +90,13 @@ def methods(coords, road_names, categories, graphs):
     }
 
 
-def main():
-    """Run Graph VPint and the baselines on all shared masks, save every prediction, the errors per run and the paired tests."""
-    df = load_london(log_scale=True)
+def main(point_set="637"):
+    """Run Graph VPint and the baselines on all shared masks, save every prediction, the errors per run and the paired tests (point_set 637 or 709)."""
+    measured_only, mask_file, out = POINT_SETS[point_set]
+    out_runs, out_predictions, out_tests = out / "shared_runs.csv", out / "shared_predictions.csv", out / "shared_tests.csv"
+    df = load_london(log_scale=True, measured_only=measured_only)
     ids = df["count_point_id"].to_numpy()
-    masks, mask_ids = load_masks(MASKS)
+    masks, mask_ids = load_masks(mask_file)
     if not np.array_equal(mask_ids, ids):
         raise ValueError("mask ids do not match the order of the London table")
 
@@ -121,9 +122,9 @@ def main():
     print()
 
     runs = pd.DataFrame(runs)
-    OUT_RUNS.parent.mkdir(parents=True, exist_ok=True)
-    runs.to_csv(OUT_RUNS, index=False)
-    pd.concat(predictions, ignore_index=True).to_csv(OUT_PREDICTIONS, index=False)
+    out.mkdir(parents=True, exist_ok=True)
+    runs.to_csv(out_runs, index=False)
+    pd.concat(predictions, ignore_index=True).to_csv(out_predictions, index=False)
 
     pd.set_option("display.width", 200)
     print("Mean errors over the converged runs (log traffic):")
@@ -137,11 +138,11 @@ def main():
     tests = pd.concat(tests, ignore_index=True)
     tests["p_holm"] = tests.groupby(["mask_type", "ours"])["p_value"].transform(holm)
     tests = tests[["mask_type", "missing", "ours", "baseline", "pairs", "mae_a", "mae_b", "difference", "a_better", "p_value", "p_holm"]]
-    tests.to_csv(OUT_TESTS, index=False)
+    tests.to_csv(out_tests, index=False)
     print("\nPaired Wilcoxon tests over the 10 masks (negative difference = a is better, Holm-corrected within each method and mask type):")
     print(tests.round(4).to_string(index=False))
-    print(f"\nSaved {OUT_RUNS}, {OUT_PREDICTIONS} and {OUT_TESTS}")
+    print(f"\nSaved {out_runs}, {out_predictions} and {out_tests}")
 
 
 if __name__ == "__main__":
-    main()
+    main(*sys.argv[1:])

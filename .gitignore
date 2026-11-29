@@ -224,6 +224,7 @@ data/*
 
 # Outputs
 tests/
+results/*/tables/
 **/shared_predictions.csv
 **/diagnosis.csv
 **/shared_log.txt

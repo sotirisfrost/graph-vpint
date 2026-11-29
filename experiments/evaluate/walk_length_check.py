@@ -2,21 +2,20 @@ import sys
 import numpy as np
 import pandas as pd
 
-from experiments.prepare.london_data import RESULTS, load_london
-from experiments.evaluate.run_shared_masks import build_graphs, methods
+from experiments.prepare.london_data import load_london
+from experiments.evaluate.run_shared_masks import POINT_SETS, build_graphs, methods
 from graph_vpint.graphs import knn_graph
 from graph_vpint.masks import clustered_mask, hidden_neighbour_share
 
 FRACTIONS = (0.2, 0.5, 0.8) # fractions of points to hide in clustered masks
 SEEDS = range(10) # random seeds for masks
 WALK_K = 8 # nearest neighbours for walk graph (clustered masks)
-OUT = RESULTS / "walk_length_check.csv"
 KEY_METHODS = ("road-aware road graph", "SD road graph", "WP-additive road graph", "same-road mean", "feature alone", "kriging + feature", "SD straight-line graph")
 
 
-def run(walk_length):
+def run(walk_length, measured_only=True):
     """Clustered masks with one walk length, every method from run_shared_masks, one row per mask and method."""
-    df = load_london(log_scale=True)
+    df = load_london(log_scale=True, measured_only=measured_only)
     coords = df[["easting", "northing"]].to_numpy(dtype=float)
     y = df["traffic"].to_numpy(dtype=float)
     road_names = df["road_name"].astype(str).to_numpy()
@@ -38,16 +37,20 @@ def run(walk_length):
 
 
 def main():
-    """Run one walk length per call (python -m experiments.evaluate.walk_length_check 5), then summarise everything saved so far (no argument)."""
-    if len(sys.argv) > 1:
-        new = run(int(sys.argv[1]))
-        old = pd.read_csv(OUT) if OUT.exists() else pd.DataFrame()
+    """Run one walk length per call (python -m experiments.evaluate.walk_length_check 5), then summarise everything saved so far (no walk length); add 709 at the end for all counted points."""
+    args = sys.argv[1:]
+    point_set = args.pop() if args and args[-1] == "709" else "637"
+    measured_only, _, results_dir = POINT_SETS[point_set]
+    out = results_dir / "walk_length_check.csv"
+    if args:
+        new = run(int(args[0]), measured_only)
+        old = pd.read_csv(out) if out.exists() else pd.DataFrame()
         old = old[old["walk_length"] != new["walk_length"].iloc[0]] if len(old) else old
-        pd.concat([old, new], ignore_index=True).to_csv(OUT, index=False)
-        print(f"Saved walk length {sys.argv[1]} to {OUT}")
+        pd.concat([old, new], ignore_index=True).to_csv(out, index=False)
+        print(f"Saved walk length {args[0]} to {out}")
         return
 
-    results = pd.read_csv(OUT)
+    results = pd.read_csv(out)
     pd.set_option("display.width", 200)
     share = results.groupby(["walk_length", "missing"])["hidden_neighbours"].mean().unstack().round(2)
     print("Share of a hidden point's 8 nearest neighbours that are also hidden (random gaps: 0.20 / 0.50 / 0.80):")

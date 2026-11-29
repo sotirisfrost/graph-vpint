@@ -1,0 +1,19 @@
+neighbours,points_with_neighbours,corr_traffic,corr_after_category,point_set
+nearest 1 (straight line),637,0.152,0.249,637
+nearest 4 (straight line),637,0.2,0.293,637
+nearest 8 (straight line),637,0.143,0.27,637
+nearest 16 (straight line),637,0.125,0.312,637
+nearest 1 on same road,555,0.8,0.467,637
+nearest 2 on same road,555,0.829,0.513,637
+nearest 4 on same road,555,0.846,0.546,637
+road category mean (leave one out),637,0.763,,637
+"Moran's I, 8 nearest (straight line)",637,0.057,0.13,637
+nearest 1 (straight line),709,0.241,0.332,709
+nearest 4 (straight line),709,0.283,0.379,709
+nearest 8 (straight line),709,0.196,0.327,709
+nearest 16 (straight line),709,0.162,0.338,709
+nearest 1 on same road,636,0.815,0.521,709
+nearest 2 on same road,636,0.845,0.573,709
+nearest 4 on same road,636,0.86,0.6,709
+road category mean (leave one out),709,0.76,,709
+"Moran's I, 8 nearest (straight line)",709,0.081,0.163,709
