@@ -90,9 +90,9 @@ def combine_graphs(*graphs):
 
 
 def anchored_graph(adj, shrink):
-    """Add one extra node (the last one) that is connected to every node with weight `shrink`."""
-    if shrink <= 0:
-        raise ValueError(f"shrink must be positive, got {shrink}")
+    """Add one extra node (the last one) that is connected to every node with weight `shrink` (one number, or one weight per node)."""
     adj = sp.csr_matrix(adj, dtype=float)
-    links = np.full((adj.shape[0], 1), float(shrink))
+    links = np.broadcast_to(np.asarray(shrink, dtype=float), (adj.shape[0],)).reshape(-1, 1)
+    if not np.all(np.isfinite(links)) or np.any(links <= 0):
+        raise ValueError("shrink must be positive and finite for every node")
     return sp.bmat([[adj, links], [links.T, None]], format="csr")

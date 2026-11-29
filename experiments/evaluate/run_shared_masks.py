@@ -3,13 +3,13 @@ import numpy as np
 import pandas as pd
 
 from baselines import idw, ordinary_kriging, same_road_mean, tune_idw_power
-from experiments.prepare.london_data import RESULTS, ROOT, category_mean_feature, load_london
+from experiments.prepare.london_data import RESULTS, ROOT, UNNAMED_ROADS, category_mean_feature, load_london
 from graph_vpint.analysis import holm, paired_test, summarise
 from graph_vpint.diagnostics import graph_report
 from graph_vpint.graphs import combine_graphs, knn_graph, same_road_graph
 from graph_vpint.masks import load_masks
 from graph_vpint.priors import group_mean_prior
-from graph_vpint.propagation import propagate, propagate_with_prior
+from graph_vpint.propagation import propagate, propagate_anchored, propagate_with_prior
 from graph_vpint.tuning import tune_gamma, tune_shrink
 
 TOL = 1e-7
@@ -23,11 +23,19 @@ BASELINES = ("feature alone", "IDW", "kriging", "same-road mean", "kriging + fea
 SD_ROAD_K = 4 # same road neighbours for SD, WP-additive
 WP_ROAD_K, WP_LINK_K = 4, 2 # neighbours on same road + straight-line links
 STRAIGHT_K = 16 # symmetric nearest-neighbour graph
-IDW_K = 16
+IDW_K = 16 # nearest neighbours for IDW
 VARIOGRAM = "spherical"
+RA_ROAD_K, RA_LINK_K = 3, 0  # road-aware rule: 3 neighbours on the same road, no straight-line links (chosen on the tuning masks)
+
+# road-aware rule (pull towards the prior on named roads, pull on "U"/"C" points) one pair chosen per mask on its known points (0 = plain SD)
+ROAD_AWARE_SHRINKS = tuple((named, unnamed) for named in (0.0, 0.03, 0.1, 0.3, 1.0) for unnamed in (0.3, 1.0, 3.0, 10.0, 100.0))
 
 # paired tests (each method vs every baseline and update rules compared on same graph)
-COMPARISONS = [("SD road graph", b) for b in BASELINES] + [("WP-additive road graph", b) for b in BASELINES] + [("WP-additive on SD graph", "SD road graph")]
+COMPARISONS = (
+    [("SD road graph", b) for b in BASELINES] + [("WP-additive road graph", b) for b in BASELINES]
+    + [("road-aware road graph", b) for b in BASELINES + ("SD road graph", "WP-additive road graph")]
+    + [("WP-additive on SD graph", "SD road graph"), ("road-aware on SD graph", "SD road graph")]  # ablation: same graph, only the update rule differs
+)
 
 
 def sd(adj, y_known, known, seed):
@@ -44,22 +52,36 @@ def wp_additive(adj, y_known, known, seed, prior_function):
     return result.estimates, result.stop_reason, result.n_iterations
 
 
+def road_aware(adj, y_known, known, seed, prior_function, unnamed):
+    """Road-aware rule: SD on the raw values, pulled towards the road prior with one strength on named roads and another on "U"/"C" points (both tuned on the known points)."""
+    shrink_for = lambda pair: np.where(unnamed, pair[1], pair[0])
+    best = tune_shrink(adj, y_known, known, prior_function, candidates=ROAD_AWARE_SHRINKS, seed=seed, shrink_for=shrink_for, anchored=True, tol=TOL).best
+    result = propagate_anchored(adj, y_known, known, prior_function(known, y_known), shrink_for(best), tol=TOL)
+    return result.estimates, result.stop_reason, result.n_iterations
+
+
 def build_graphs(coords, road_names):
-    """The graphs with the tuned settings: road graph for SD, road graph plus links for WP-additive, straight-line graph."""
+    """The graphs with the tuned settings: road graph for SD, road graph plus links for WP-additive, the road-aware rule's graph, straight-line graph."""
     road = same_road_graph(coords, road_names, SD_ROAD_K)
     wp_road = combine_graphs(same_road_graph(coords, road_names, WP_ROAD_K), knn_graph(coords, WP_LINK_K, "symmetric"))
-    return {"sd_road": road, "wp_road": wp_road, "straight": knn_graph(coords, STRAIGHT_K, "symmetric")}
+    ra_road = same_road_graph(coords, road_names, RA_ROAD_K)
+    if RA_LINK_K:
+        ra_road = combine_graphs(ra_road, knn_graph(coords, RA_LINK_K, "symmetric"))
+    return {"sd_road": road, "wp_road": wp_road, "ra_road": ra_road, "straight": knn_graph(coords, STRAIGHT_K, "symmetric")}
 
 
 def methods(coords, road_names, categories, graphs):
     """Name -> function (y_known, known, seed) -> (estimates, outcome, iterations) for every method we compare."""
     feature = category_mean_feature(categories)
     road_prior = group_mean_prior(road_names, categories)
+    unnamed = np.isin(road_names, UNNAMED_ROADS)
     baseline = lambda estimates: (estimates, "baseline", 0)
     return {
         "SD road graph": lambda y, known, seed: sd(graphs["sd_road"], y, known, seed),
         "WP-additive road graph": lambda y, known, seed: wp_additive(graphs["wp_road"], y, known, seed, road_prior),
         "WP-additive on SD graph": lambda y, known, seed: wp_additive(graphs["sd_road"], y, known, seed, road_prior),
+        "road-aware road graph": lambda y, known, seed: road_aware(graphs["ra_road"], y, known, seed, road_prior, unnamed),
+        "road-aware on SD graph": lambda y, known, seed: road_aware(graphs["sd_road"], y, known, seed, road_prior, unnamed),
         "SD straight-line graph": lambda y, known, seed: sd(graphs["straight"], y, known, seed),
         "feature alone": lambda y, known, seed: baseline(np.where(known, y, feature(known, y))),
         "IDW": lambda y, known, seed: baseline(idw(coords, y, known, power=tune_idw_power(coords, y, known, k=IDW_K, seed=seed), k=IDW_K)),

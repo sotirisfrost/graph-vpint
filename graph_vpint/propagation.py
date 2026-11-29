@@ -107,7 +107,7 @@ def propagate(adj, y, known, gamma=0.9, tol=1e-4, max_iterations=10000, init=Non
 
 
 def propagate_with_prior(adj, y, known, prior, shrink=1.0, tol=1e-4, max_iterations=10000):
-    """WP-MRP for values on a log scale: propagate what is left after subtracting a prior."""
+    """WP-MRP for values on a log scale: propagate what is left after subtracting a prior (shrink: one number, or one per node)."""
     adj, y, known = _check_inputs(adj, y, known)
     prior = np.asarray(prior, dtype=float).ravel()
     if prior.shape[0] != y.shape[0] or not np.all(np.isfinite(prior)):
@@ -123,4 +123,25 @@ def propagate_with_prior(adj, y, known, prior, shrink=1.0, tol=1e-4, max_iterati
     result.isolated_missing = np.flatnonzero(~known & (degree == 0))
     result.unreachable_missing = np.flatnonzero(~known & ~np.isin(labels, labels[known]))
     result.estimates = np.where(known, y, result.estimates[:n] - centre + prior)
+    return result
+
+
+def propagate_anchored(adj, y, known, prior, shrink, tol=1e-4, max_iterations=10000):
+    """Road-aware rule: x_i = (sum_j W_ij x_j + shrink_i p_i) / (sum_j W_ij + shrink_i) for every hidden point i."""
+    adj, y, known = _check_inputs(adj, y, known)
+    n = y.shape[0]
+    prior = np.asarray(prior, dtype=float).ravel()
+    shrink = np.broadcast_to(np.asarray(shrink, dtype=float), (n,))
+    if prior.shape[0] != n or not np.all(np.isfinite(prior)):
+        raise ValueError(f"prior must be a finite array with one value per node ({n})")
+    if not np.all(np.isfinite(shrink)) or np.any(shrink < 0):
+        raise ValueError("shrink must be finite and not negative")
+
+    links = sp.diags(shrink)
+    bigger = sp.bmat([[adj, links], [links, None]], format="csr")
+    start = np.append(np.where(known, y, prior), prior)
+    result = propagate(bigger, np.append(np.where(known, y, np.nan), prior), np.append(known, np.ones(n, dtype=bool)), gamma=1.0, tol=tol, max_iterations=max_iterations, init=start)
+    result.estimates = result.estimates[:n]
+    result.isolated_missing = result.isolated_missing[result.isolated_missing < n]
+    result.unreachable_missing = result.unreachable_missing[result.unreachable_missing < n]
     return result

@@ -1,6 +1,6 @@
 import numpy as np
 from dataclasses import dataclass
-from .propagation import propagate, propagate_with_prior
+from .propagation import propagate, propagate_anchored, propagate_with_prior
 
 DEFAULT_GAMMAS = (0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.95, 0.98, 1.0, 1.02, 1.05, 1.1)
 DEFAULT_SHRINKS = (0.3, 1.0, 3.0, 10.0, 30.0)
@@ -65,18 +65,20 @@ def tune_gamma(adj, y, known, candidates=DEFAULT_GAMMAS, fraction=0.2, n_repeats
     return TuningResult(best=best, errors=errors)
 
 
-def tune_shrink(adj, y, known, prior_function, candidates=DEFAULT_SHRINKS, fraction=0.2, n_repeats=3, seed=None, **propagate_kwargs):
-    """Choose `shrink` for `propagate_with_prior` using only the known points."""
+def tune_shrink(adj, y, known, prior_function, candidates=DEFAULT_SHRINKS, fraction=0.2, n_repeats=3, seed=None, shrink_for=None, anchored=False, **propagate_kwargs):
+    """Choose `shrink` for `propagate_with_prior` (or `propagate_anchored` if anchored) using only the known points (shrink_for turns a candidate into the shrink, e.g. one value per node)."""
+    run = propagate_anchored if anchored else propagate_with_prior
     known = np.asarray(known, dtype=bool).ravel()
     y = np.where(known, np.asarray(y, dtype=float).ravel(), np.nan)
 
-    errors = {float(c): [] for c in candidates}
+    errors = {c: [] for c in candidates}
     for train_known, validation in validation_masks(known, fraction, n_repeats, seed):
         y_train = np.where(train_known, y, np.nan)
         prior = prior_function(train_known, y_train)
-        for shrink in errors:
-            result = propagate_with_prior(adj, y_train, train_known, prior, shrink, **propagate_kwargs)
-            errors[shrink].append(np.mean(np.abs(result.estimates[validation] - y[validation])) if result.converged else np.inf)
+        for candidate in errors:
+            shrink = candidate if shrink_for is None else shrink_for(candidate)
+            result = run(adj, y_train, train_known, prior, shrink, **propagate_kwargs)
+            errors[candidate].append(np.mean(np.abs(result.estimates[validation] - y[validation])) if result.converged else np.inf)
 
     errors = {shrink: float(np.mean(e)) for shrink, e in errors.items()}
     finite = {c: e for c, e in errors.items() if np.isfinite(e)}

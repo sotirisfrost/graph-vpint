@@ -3,9 +3,9 @@ import numpy as np
 import pandas as pd
 
 from baselines import idw, ordinary_kriging, tune_idw_power
-from experiments.prepare.london_data import RESULTS, ROOT, category_mean_feature, load_london
+from experiments.prepare.london_data import RESULTS, ROOT, UNNAMED_ROADS, category_mean_feature, load_london
 from experiments.prepare.make_masks import FRACTIONS, WALK_K, WALK_LENGTH
-from experiments.evaluate.run_shared_masks import TOL, sd, wp_additive
+from experiments.evaluate.run_shared_masks import TOL, road_aware, sd, wp_additive
 from graph_vpint.graphs import combine_graphs, knn_graph, same_road_graph
 from graph_vpint.masks import check_masks, load_masks, make_masks, save_masks
 from graph_vpint.priors import group_mean_prior
@@ -45,11 +45,13 @@ def families(df):
     categories = df["road_category"].astype(str).to_numpy()
     feature = category_mean_feature(categories)
     road_prior = group_mean_prior(road_names, categories)
+    unnamed = np.isin(road_names, UNNAMED_ROADS)
     road = {(rk, lk): road_graph(coords, road_names, rk, lk) for rk in ROAD_KS for lk in LINK_KS}
     knn = {(k, mode): knn_graph(coords, k, mode) for k in KNN_KS for mode in ("symmetric", "mutual")}
     return {
         "sd_road": [("SD road graph", f"road k={rk}, links k={lk}", lambda y, known, seed, adj=adj: sd(adj, y, known, seed)[0]) for (rk, lk), adj in road.items()],
         "wp_road": [("WP-additive road graph", f"road k={rk}, links k={lk}", lambda y, known, seed, adj=adj: wp_additive(adj, y, known, seed, road_prior)[0]) for (rk, lk), adj in road.items()],
+        "ra_road": [("road-aware road graph", f"road k={rk}, links k={lk}", lambda y, known, seed, adj=adj: road_aware(adj, y, known, seed, road_prior, unnamed)[0]) for (rk, lk), adj in road.items()],
         "sd_knn": [("SD straight-line graph", f"{mode} k={k}", lambda y, known, seed, adj=adj: sd(adj, y, known, seed)[0]) for (k, mode), adj in knn.items()],
         "idw": [("IDW", f"k={k}", lambda y, known, seed, k=k: idw(coords, y, known, power=tune_idw_power(coords, y, known, k=k, seed=seed), k=k)) for k in KNN_KS],
         "kriging": [("kriging", f"variogram={v}", lambda y, known, seed, v=v: ordinary_kriging(coords, y, known, variogram_model=v)) for v in VARIOGRAMS]

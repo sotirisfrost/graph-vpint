@@ -10,15 +10,16 @@ BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = "#2a78d6", "#eb6834", 
 GREY, LIGHT = "#52514e", "#c3c2b7"
 
 METHODS = {
-    "SD road graph": ("Graph VPint SD, road graph (ours)", BLUE, "-"),
+    "road-aware road graph": ("Graph VPint road-aware, road graph (ours)", BLUE, "-"),
+    "SD road graph": ("Graph VPint SD, road graph (ours)", AQUA, "-"),
     "WP-additive road graph": ("Graph VPint WP-additive, road graph (ours)", ORANGE, "-"),
-    "SD straight-line graph": ("Graph VPint SD, 16 nearest (ours)", AQUA, "-"),
-    "same-road mean": ("same-road mean", VIOLET, "--"),
+    "SD straight-line graph": ("Graph VPint SD, 16 nearest (ours)", VIOLET, "-"),
+    "same-road mean": ("same-road mean", MAGENTA, "--"),
     "feature alone": ("feature alone (category average)", RED, "--"),
     "kriging + feature": ("kriging + feature", YELLOW, "--"),
-    "kriging": ("kriging", MAGENTA, "--"),
     "IDW": ("IDW", GREEN, "--")
-}
+}  # plain kriging is left out of the figure (8 colours at most): it sits with IDW and the straight-line graph, see shared_runs.csv
+ABLATION = {"WP-additive on SD graph": "WP-additive", "road-aware on SD graph": "road-aware"}  # rules compared with SD on SD's graph
 
 OUT = RESULTS / "figures"
 
@@ -48,24 +49,24 @@ def figure_mae(runs):
 
 
 def figure_ablation(runs):
-    """Ablation: WP-additive minus SD on the same road graph, one dot per mask (below 0 = WP-additive's update rule is better)."""
+    """Ablation: each rule's MAE minus SD's on the same road graph, one dot per mask (below 0 = the rule is better than SD)."""
     wide = runs.pivot_table(index=["mask_type", "missing", "seed"], columns="method", values="mae")
-    difference = (wide["WP-additive on SD graph"] - wide["SD road graph"]).reset_index(name="difference")
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True)
-    for ax, mask_type in zip(axes, ("random", "clustered")):
-        rows = difference[difference["mask_type"] == mask_type]
-        offset = np.linspace(-2.5, 2.5, 10)
-        for missing, group in rows.groupby("missing"):
-            ax.scatter(100 * missing + offset[:len(group)], group["difference"], s=36, color=np.where(group["difference"] < 0, ORANGE, BLUE), zorder=3)
-            ax.plot([100 * missing - 6, 100 * missing + 6], [group["difference"].mean()] * 2, color=GREY, linewidth=2)
-        ax.axhline(0, color=GREY, linestyle="--", linewidth=1)
-        style(ax, f"{mask_type.capitalize()} gaps")
-    axes[0].set_ylabel("MAE of WP-additive minus MAE of SD\n(same graph, below 0 = WP-additive better)")
-    axes[0].scatter([], [], color=ORANGE, label="WP-additive better on this mask")
-    axes[0].scatter([], [], color=BLUE, label="SD better on this mask")
-    axes[0].plot([], [], color=GREY, linewidth=2, label="mean over 10 masks")
+    fig, axes = plt.subplots(len(ABLATION), 2, figsize=(12, 4.2 * len(ABLATION)), sharey=True)
+    offset = np.linspace(-2.5, 2.5, 10)  # spread the 10 masks sideways so the dots do not overlap
+    for row, (method, rule) in zip(axes, ABLATION.items()):
+        difference = (wide[method] - wide["SD road graph"]).reset_index(name="difference")
+        for ax, mask_type in zip(row, ("random", "clustered")):
+            for missing, group in difference[difference["mask_type"] == mask_type].groupby("missing"):
+                ax.scatter(100 * missing + offset[:len(group)], group["difference"], s=36, color=np.where(group["difference"] < 0, ORANGE, BLUE), zorder=3)
+                ax.plot([100 * missing - 6, 100 * missing + 6], [group["difference"].mean()] * 2, color=GREY, linewidth=2)
+            ax.axhline(0, color=GREY, linestyle="--", linewidth=1)
+            style(ax, f"{rule} vs SD, {mask_type} gaps")
+        row[0].set_ylabel(f"MAE of {rule} minus MAE of SD\n(same graph, below 0 = {rule} better)")
+    axes[0, 0].scatter([], [], color=ORANGE, label="the rule is better than SD on this mask")
+    axes[0, 0].scatter([], [], color=BLUE, label="SD is better on this mask")
+    axes[0, 0].plot([], [], color=GREY, linewidth=2, label="mean over 10 masks")
     fig.tight_layout()
-    fig.legend(*axes[0].get_legend_handles_labels(), fontsize=8, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=3, frameon=False)
+    fig.legend(*axes[0, 0].get_legend_handles_labels(), fontsize=8, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=3, frameon=False)
     return fig
 
 

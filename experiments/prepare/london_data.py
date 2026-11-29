@@ -6,6 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "results" / "results_637"
 MEASURED = ("Manual count", "Automatic counter")
+UNNAMED_ROADS = ("U", "C")  # DfT labels shared by many unrelated minor roads (not road names)
 
 
 def load_london(year=2024, log_scale=True, measured_only=True):

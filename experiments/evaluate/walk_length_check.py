@@ -11,7 +11,7 @@ FRACTIONS = (0.2, 0.5, 0.8) # fractions of points to hide in clustered masks
 SEEDS = range(10) # random seeds for masks
 WALK_K = 8 # nearest neighbours for walk graph (clustered masks)
 OUT = RESULTS / "walk_length_check.csv"
-KEY_METHODS = ("SD road graph", "WP-additive road graph", "same-road mean", "feature alone", "kriging + feature", "SD straight-line graph")
+KEY_METHODS = ("road-aware road graph", "SD road graph", "WP-additive road graph", "same-road mean", "feature alone", "kriging + feature", "SD straight-line graph")
 
 
 def run(walk_length):
@@ -55,9 +55,10 @@ def main():
     print("\nMAE (log traffic), mean over 10 masks:")
     print(results.pivot_table(index=["method"], columns=["walk_length", "missing"], values="mae").round(3).loc[list(KEY_METHODS)])
     wide = results.pivot_table(index=["walk_length", "missing", "seed"], columns="method", values="mae")
-    wins = (wide["SD road graph"] < wide["same-road mean"]).groupby(level=["walk_length", "missing"]).sum().unstack()
-    print("\nMasks (of 10) where SD on the road graph beats the same-road mean:")
-    print(wins)
+    for method in ("road-aware road graph", "SD road graph", "WP-additive road graph"):
+        wins = (wide[method] < wide["same-road mean"]).groupby(level=["walk_length", "missing"]).sum().unstack()
+        print(f"\nMasks (of 10) where {method} beats the same-road mean:")
+        print(wins)
 
 
 if __name__ == "__main__":
