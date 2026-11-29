@@ -228,3 +228,8 @@ results/*/tables/
 **/shared_predictions.csv
 **/diagnosis.csv
 **/shared_log.txt
+
+
+data/greater-london-240101-free.shp/
+data/greater-london-240101-free.shp.zip
+.ipynb_checkpoints/
