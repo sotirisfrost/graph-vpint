@@ -1,14 +1,15 @@
 import sys
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import RandomForestRegressor
 
 from baselines import idw, ordinary_kriging, tune_idw_power
-from experiments.prepare.london_data import RESULTS, ROOT, UNNAMED_ROADS, category_mean_feature, load_london
+from experiments.prepare.london_data import RESULTS, ROOT, UNNAMED_ROADS, category_mean_feature, load_london, osm_features
 from experiments.prepare.make_masks import FRACTIONS, WALK_K, WALK_LENGTH
-from experiments.evaluate.run_shared_masks import TOL, road_aware, sd, wp_additive
+from experiments.evaluate.run_shared_masks import OSM_FOREST, OSM_RADIUS, TOL, road_aware, sd, wp_additive
 from graph_vpint.graphs import combine_graphs, knn_graph, same_road_graph
 from graph_vpint.masks import check_masks, load_masks, make_masks, save_masks
-from graph_vpint.priors import group_mean_prior
+from graph_vpint.priors import fitted_prior, group_mean_prior
 
 TUNING_SEEDS = range(100, 110) # different random seeds for tuning masks
 TUNING_MASKS = ROOT / "masks" / "tuning.npz"
@@ -17,6 +18,7 @@ ROAD_KS = (1, 2, 3, 4, 1000) # 1000 -> every point on same road
 LINK_KS = (0, 2, 4) # straight-line links added to road graph (0 -> road graph only)
 KNN_KS = (4, 8, 16) # straight-line k-nearest neighbours for SD and IDW
 VARIOGRAMS = ("spherical", "exponential", "gaussian") # variogram models for kriging and kriging + feature
+OSM_RADII = (250, 500, 1000) # neighbourhood radius of the OSM features (Sude, notebook 03)
 
 
 def tuning_masks(df, walk_graph):
@@ -48,6 +50,7 @@ def families(df):
     unnamed = np.isin(road_names, UNNAMED_ROADS)
     road = {(rk, lk): road_graph(coords, road_names, rk, lk) for rk in ROAD_KS for lk in LINK_KS}
     knn = {(k, mode): knn_graph(coords, k, mode) for k in KNN_KS for mode in ("symmetric", "mutual")}
+    forests = {r: fitted_prior(osm_features(df, r), lambda: RandomForestRegressor(**OSM_FOREST)) for r in OSM_RADII}
     return {
         "sd_road": [("SD road graph", f"road k={rk}, links k={lk}", lambda y, known, seed, adj=adj: sd(adj, y, known, seed)[0]) for (rk, lk), adj in road.items()],
         "wp_road": [("WP-additive road graph", f"road k={rk}, links k={lk}", lambda y, known, seed, adj=adj: wp_additive(adj, y, known, seed, road_prior)[0]) for (rk, lk), adj in road.items()],
@@ -55,7 +58,9 @@ def families(df):
         "sd_knn": [("SD straight-line graph", f"{mode} k={k}", lambda y, known, seed, adj=adj: sd(adj, y, known, seed)[0]) for (k, mode), adj in knn.items()],
         "idw": [("IDW", f"k={k}", lambda y, known, seed, k=k: idw(coords, y, known, power=tune_idw_power(coords, y, known, k=k, seed=seed), k=k)) for k in KNN_KS],
         "kriging": [("kriging", f"variogram={v}", lambda y, known, seed, v=v: ordinary_kriging(coords, y, known, variogram_model=v)) for v in VARIOGRAMS]
-        + [("kriging + feature", f"variogram={v}", lambda y, known, seed, v=v: ordinary_kriging(coords, y, known, variogram_model=v, trend=feature(known, y))) for v in VARIOGRAMS]
+        + [("kriging + feature", f"variogram={v}", lambda y, known, seed, v=v: ordinary_kriging(coords, y, known, variogram_model=v, trend=feature(known, y))) for v in VARIOGRAMS],
+        "osm_forest": [("OSM forest", f"radius={r} m", lambda y, known, seed, f=f: np.where(known, y, f(known, y))) for r, f in forests.items()],
+        "ra_osm": [("road-aware OSM prior", f"road k={rk}, radius={OSM_RADIUS} m", lambda y, known, seed, adj=road[(rk, 0)]: road_aware(adj, y, known, seed, forests[OSM_RADIUS], unnamed)[0]) for rk in ROAD_KS]
     }
 
 

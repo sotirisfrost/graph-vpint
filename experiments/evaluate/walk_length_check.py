@@ -2,15 +2,15 @@ import sys
 import numpy as np
 import pandas as pd
 
-from experiments.prepare.london_data import load_london
-from experiments.evaluate.run_shared_masks import POINT_SETS, build_graphs, methods
+from experiments.prepare.london_data import load_london, osm_features
+from experiments.evaluate.run_shared_masks import OSM_RADIUS, POINT_SETS, build_graphs, methods
 from graph_vpint.graphs import knn_graph
 from graph_vpint.masks import clustered_mask, hidden_neighbour_share
 
 FRACTIONS = (0.2, 0.5, 0.8) # fractions of points to hide in clustered masks
 SEEDS = range(10) # random seeds for masks
 WALK_K = 8 # nearest neighbours for walk graph (clustered masks)
-KEY_METHODS = ("road-aware road graph", "SD road graph", "WP-additive road graph", "same-road mean", "feature alone", "kriging + feature", "SD straight-line graph")
+KEY_METHODS = ("road-aware OSM prior", "OSM forest", "road-aware road graph", "SD road graph", "WP-additive road graph", "same-road mean", "feature alone", "kriging + feature", "SD straight-line graph")
 
 
 def run(walk_length, measured_only=True):
@@ -21,7 +21,8 @@ def run(walk_length, measured_only=True):
     road_names = df["road_name"].astype(str).to_numpy()
     walk_graph = knn_graph(coords, WALK_K, "symmetric")
     graphs = build_graphs(coords, road_names)
-    to_run = {name: method for name, method in methods(coords, road_names, df["road_category"].astype(str).to_numpy(), graphs).items() if name in KEY_METHODS}
+    osm = osm_features(df, OSM_RADIUS) if measured_only else None
+    to_run = {name: method for name, method in methods(coords, road_names, df["road_category"].astype(str).to_numpy(), graphs, osm).items() if name in KEY_METHODS}
 
     rows = []
     for frac in FRACTIONS:
@@ -56,9 +57,9 @@ def main():
     print("Share of a hidden point's 8 nearest neighbours that are also hidden (random gaps: 0.20 / 0.50 / 0.80):")
     print(share)
     print("\nMAE (log traffic), mean over 10 masks:")
-    print(results.pivot_table(index=["method"], columns=["walk_length", "missing"], values="mae").round(3).loc[list(KEY_METHODS)])
+    print(results.pivot_table(index=["method"], columns=["walk_length", "missing"], values="mae").round(3).reindex([m for m in KEY_METHODS if m in set(results["method"])]))
     wide = results.pivot_table(index=["walk_length", "missing", "seed"], columns="method", values="mae")
-    for method in ("road-aware road graph", "SD road graph", "WP-additive road graph"):
+    for method in [m for m in ("road-aware OSM prior", "road-aware road graph", "SD road graph", "WP-additive road graph") if m in wide]:
         wins = (wide[method] < wide["same-road mean"]).groupby(level=["walk_length", "missing"]).sum().unstack()
         print(f"\nMasks (of 10) where {method} beats the same-road mean:")
         print(wins)

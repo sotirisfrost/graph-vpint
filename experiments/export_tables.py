@@ -1,9 +1,10 @@
-import numpy as np
 import pandas as pd
 
-from experiments.evaluate.run_shared_masks import POINT_SETS
+from experiments.evaluate.run_shared_masks import METRICS, POINT_SETS
 
 COLUMNS = [(t, m) for t in ("random", "clustered") for m in (0.2, 0.5, 0.8)]
+ERRORS = {"mae": ("log_mae", 3), "rmse": ("log_rmse", 3), "mae_raw": ("mae_vehicles_per_day", 0), "rmse_raw": ("rmse_vehicles_per_day", 0)}
+OURS = ("road-aware OSM prior", "road-aware road graph")
 
 
 def save(table, folder, name, digits=3):
@@ -26,18 +27,16 @@ def mean_sd(values, index, digits=3):
 
 
 def main_results(results):
-    """Log MAE and MAE in vehicles per day for every method, from shared_runs.csv and shared_predictions.csv."""
-    runs = pd.read_csv(results / "shared_runs.csv").rename(columns={"mae": "value"})
-    predictions = pd.read_csv(results / "shared_predictions.csv")
-    predictions["value"] = np.abs(np.exp(predictions["estimate"]) - np.exp(predictions["observed"]))
-    raw = predictions.groupby(["method", "mask_type", "missing", "seed"], as_index=False)["value"].mean()
-    return mean_sd(runs, "method"), mean_sd(raw, "method", digits=0)
+    """One 'mean ± sd' table per error measure (MAE and RMSE, on log traffic and in vehicles per day) for every method, from shared_runs.csv."""
+    runs = pd.read_csv(results / "shared_runs.csv")
+    return {name: mean_sd(runs.rename(columns={column: "value"}), "method", digits) for column, (name, digits) in ERRORS.items()}
 
 
-def road_aware_tests(results):
-    """Road-aware against every other method: difference in log MAE (negative = road-aware better) and Holm p-value."""
+def paired_tests(results, ours="road-aware OSM prior", metric="mae"):
+    """One method against every other: difference in MAE (negative = ours better) and Holm p-value, on log traffic (mae) or vehicles per day (mae_raw)."""
     tests = pd.read_csv(results / "shared_tests.csv")
-    tests = tests[tests["ours"] == "road-aware road graph"].assign(cell=lambda t: t.apply(lambda r: f"{r['difference']:+.3f} (p = {r['p_holm']:.3f})", axis=1))
+    tests = tests[(tests["ours"] == ours) & (tests["metric"] == metric)]
+    tests = tests.assign(cell=tests.apply(lambda r: f"{r['difference']:+.{0 if metric == 'mae_raw' else 3}f} (p = {r['p_holm']:.3f})", axis=1))
     return tests.pivot_table(index="baseline", columns=["mask_type", "missing"], values="cell", aggfunc="first").reindex(columns=COLUMNS)
 
 
@@ -81,8 +80,10 @@ def main():
     for point_set in ("637", "709"):
         results = POINT_SETS[point_set][2]
         out = results / "tables"
-        log_mae, raw_mae = main_results(results)
-        saved = [save(log_mae, out, "main_results_log_mae"), save(raw_mae, out, "main_results_vehicles_per_day"), save(road_aware_tests(results), out, "road_aware_tests"), save(walk_length(results), out, "walk_length")]
+        saved = [save(table, out, f"main_results_{name}") for name, table in main_results(results).items()]
+        present = set(pd.read_csv(results / "shared_tests.csv")["ours"])
+        saved += [save(paired_tests(results, ours, metric), out, f"tests_{ours.replace(' ', '_').replace('-', '_')}_{metric}") for ours in OURS if ours in present for metric in METRICS]
+        saved.append(save(walk_length(results), out, "walk_length"))
         if point_set == "637":
             grid, chosen = tuning(results)
             sensitivity, structure = graph_sensitivity(results)

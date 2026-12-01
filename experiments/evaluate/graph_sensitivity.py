@@ -53,14 +53,14 @@ def run():
 
 
 def tests(runs):
-    """Paired Wilcoxon over the 10 masks: every straight-line graph against the road graph, per rule (Holm within rule and mask type)."""
+    """Paired Wilcoxon over the 10 masks: every straight-line graph against the road graph, per rule (Holm within rule, mask type and missing share)."""
     tables = []
     for (mask_type, rule), group in runs.groupby(["mask_type", "rule"], sort=False):
         for graph in group["graph"].unique():
             if graph != "road graph":
                 tables.append(paired_test(group, {"graph": graph}, {"graph": "road graph"}).assign(mask_type=mask_type, rule=rule, graph=graph))
     table = pd.concat(tables, ignore_index=True)
-    table["p_holm"] = table.groupby(["mask_type", "rule"])["p_value"].transform(holm)
+    table["p_holm"] = table.groupby(["mask_type", "rule", "missing"])["p_value"].transform(holm)
     table = table[["mask_type", "rule", "missing", "graph", "pairs", "mae_a", "mae_b", "difference", "p_value", "p_holm"]]
     table.to_csv(OUT_TESTS, index=False)
     return table

@@ -6,7 +6,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "results" / "results_637"
 MEASURED = ("Manual count", "Automatic counter")
-UNNAMED_ROADS = ("U", "C")  # DfT labels shared by many unrelated minor roads (not road names)
+UNNAMED_ROADS = ("U", "C") # DfT labels shared by many unrelated minor roads (not road names)
+OSM_FEATURES = ROOT / "data" / "processed" / "osm_features"
 
 
 def load_london(year=2024, log_scale=True, measured_only=True):
@@ -39,3 +40,14 @@ def category_mean_feature(categories):
         return f
 
     return feature
+
+
+def osm_features(df, radius=250):
+    """Model inputs per count point: log(1 + the 24 OSM features within `radius` m, from notebook 03) and the road category as one-hot columns."""
+    path = OSM_FEATURES / f"london_osm_features_{radius}m.csv"
+    table = pd.read_csv(path).set_index("count_point_id").drop(columns="osm_coverage")
+    missing = ~df["count_point_id"].isin(table.index)
+    if missing.any():
+        raise ValueError(f"{missing.sum()} count points have no OSM features in {path.name}")
+    osm = np.log1p(table.loc[df["count_point_id"]].to_numpy(dtype=float))
+    return np.hstack([osm, pd.get_dummies(df["road_category"].astype(str)).to_numpy(dtype=float)])

@@ -63,6 +63,17 @@ def model_prior(build_features, model_factory, n_folds=5, seed=0):
     return prior
 
 
+def fitted_prior(features, model_factory):
+    """Prior from a regression model trained on the known points and applied to every point."""
+    features = np.asarray(features, dtype=float)
+
+    def prior(known, y_known):
+        known = np.asarray(known, dtype=bool).ravel()
+        return model_factory().fit(features[known], np.asarray(y_known, dtype=float)[known]).predict(features)
+
+    return prior
+
+
 def cached(prior_function):
     """Remember the prior of every mask, so configurations that share a mask compute it only once."""
     memory = {}

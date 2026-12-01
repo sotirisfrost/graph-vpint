@@ -2,21 +2,23 @@ import sys
 import time
 import numpy as np
 import pandas as pd
+from sklearn.ensemble import RandomForestRegressor
 
 from baselines import idw, ordinary_kriging, same_road_mean, tune_idw_power
-from experiments.prepare.london_data import RESULTS, ROOT, UNNAMED_ROADS, category_mean_feature, load_london
+from experiments.prepare.london_data import RESULTS, ROOT, UNNAMED_ROADS, category_mean_feature, load_london, osm_features
 from graph_vpint.analysis import holm, paired_test, summarise
 from graph_vpint.diagnostics import graph_report
 from graph_vpint.graphs import combine_graphs, knn_graph, same_road_graph
 from graph_vpint.masks import load_masks
-from graph_vpint.priors import group_mean_prior
+from graph_vpint.priors import fitted_prior, group_mean_prior
 from graph_vpint.propagation import propagate, propagate_anchored, propagate_with_prior
 from graph_vpint.tuning import tune_gamma, tune_shrink
 
 TOL = 1e-7
 MASKS = ROOT / "masks" / "london_2024.npz"
 POINT_SETS = {"637": (True, MASKS, RESULTS), "709": (False, ROOT / "results" / "results_709" / "masks" / "london_2024.npz", ROOT / "results" / "results_709")} # measured_only, masks, output folder
-BASELINES = ("feature alone", "IDW", "kriging", "same-road mean", "kriging + feature")
+BASELINES = ("feature alone", "IDW", "kriging", "same-road mean", "kriging + feature", "OSM forest")
+METRICS = ("mae", "mae_raw")  # paired tests on log traffic and on vehicles per day
 
 # tuning settings (shared masks)
 SD_ROAD_K = 4 # same road neighbours for SD, WP-additive
@@ -26,13 +28,19 @@ IDW_K = 16 # nearest neighbours for IDW
 VARIOGRAM = "spherical"
 RA_ROAD_K, RA_LINK_K = 3, 0  # road-aware rule: 3 neighbours on the same road, no straight-line links (chosen on the tuning masks)
 
+# OSM features (random forest on 24 features within OSM_RADIUS m plus the road category, trained on known points of each mask)
+OSM_RADIUS = 250
+OSM_FOREST = dict(n_estimators=300, min_samples_leaf=3, random_state=0, n_jobs=-1)
+RA_OSM_ROAD_K = 1  # road-aware rule with the OSM forest as prior (chosen on the tuning masks: k=1 0.5415 vs k=3 0.5464, p = 0.026)
+
 # road-aware rule (pull towards the prior on named roads, pull on "U"/"C" points) one pair chosen per mask on its known points (0 = plain SD)
-ROAD_AWARE_SHRINKS = tuple((named, unnamed) for named in (0.0, 0.03, 0.1, 0.3, 1.0) for unnamed in (0.3, 1.0, 3.0, 10.0, 100.0))
+ROAD_AWARE_SHRINKS = tuple((named, unnamed) for named in (0.0, 0.03, 0.1, 0.3, 1.0, 3.0, 10.0) for unnamed in (0.3, 1.0, 3.0, 10.0, 100.0))  # 3 and 10 added on named roads: with the OSM prior the tuning picked the old edge (1.0)
 
 # paired tests (each method vs every baseline and update rules compared on same graph)
 COMPARISONS = (
     [("SD road graph", b) for b in BASELINES] + [("WP-additive road graph", b) for b in BASELINES]
     + [("road-aware road graph", b) for b in BASELINES + ("SD road graph", "WP-additive road graph")]
+    + [("road-aware OSM prior", b) for b in BASELINES + ("SD road graph", "WP-additive road graph", "road-aware road graph")]
     + [("WP-additive on SD graph", "SD road graph"), ("road-aware on SD graph", "SD road graph")]  # ablation: same graph, only the update rule differs
 )
 
@@ -66,16 +74,16 @@ def build_graphs(coords, road_names):
     ra_road = same_road_graph(coords, road_names, RA_ROAD_K)
     if RA_LINK_K:
         ra_road = combine_graphs(ra_road, knn_graph(coords, RA_LINK_K, "symmetric"))
-    return {"sd_road": road, "wp_road": wp_road, "ra_road": ra_road, "straight": knn_graph(coords, STRAIGHT_K, "symmetric")}
+    return {"sd_road": road, "wp_road": wp_road, "ra_road": ra_road, "ra_osm_road": same_road_graph(coords, road_names, RA_OSM_ROAD_K), "straight": knn_graph(coords, STRAIGHT_K, "symmetric")}
 
 
-def methods(coords, road_names, categories, graphs):
-    """Name -> function (y_known, known, seed) -> (estimates, outcome, iterations) for every method we compare."""
+def methods(coords, road_names, categories, graphs, osm=None):
+    """Name -> function (y_known, known, seed) -> (estimates, outcome, iterations) for every method we compare (the OSM methods only if osm features are given)."""
     feature = category_mean_feature(categories)
     road_prior = group_mean_prior(road_names, categories)
     unnamed = np.isin(road_names, UNNAMED_ROADS)
     baseline = lambda estimates: (estimates, "baseline", 0)
-    return {
+    to_run = {
         "SD road graph": lambda y, known, seed: sd(graphs["sd_road"], y, known, seed),
         "WP-additive road graph": lambda y, known, seed: wp_additive(graphs["wp_road"], y, known, seed, road_prior),
         "WP-additive on SD graph": lambda y, known, seed: wp_additive(graphs["sd_road"], y, known, seed, road_prior),
@@ -88,6 +96,11 @@ def methods(coords, road_names, categories, graphs):
         "same-road mean": lambda y, known, seed: baseline(same_road_mean(road_names, y, known, fallback=feature(known, y))),
         "kriging + feature": lambda y, known, seed: baseline(ordinary_kriging(coords, y, known, variogram_model=VARIOGRAM, trend=feature(known, y)))
     }
+    if osm is not None:
+        forest = fitted_prior(osm, lambda: RandomForestRegressor(**OSM_FOREST))
+        to_run["OSM forest"] = lambda y, known, seed: baseline(np.where(known, y, forest(known, y)))
+        to_run["road-aware OSM prior"] = lambda y, known, seed: road_aware(graphs["ra_osm_road"], y, known, seed, forest, unnamed)
+    return to_run
 
 
 def main(point_set="637"):
@@ -104,7 +117,8 @@ def main(point_set="637"):
     y = df["traffic"].to_numpy(dtype=float)
     road_names = df["road_name"].astype(str).to_numpy()
     graphs = build_graphs(coords, road_names)
-    to_run = methods(coords, road_names, df["road_category"].astype(str).to_numpy(), graphs)
+    osm = osm_features(df, OSM_RADIUS) if measured_only else None  # OSM features exist for the 637 points only
+    to_run = methods(coords, road_names, df["road_category"].astype(str).to_numpy(), graphs, osm)
 
     predictions, runs = [], []
     start = time.perf_counter()
@@ -115,8 +129,8 @@ def main(point_set="637"):
         unreachable = graph_report(graphs["sd_road"], known).unreachable_missing
         for name, method in to_run.items():
             estimates, outcome, iterations = method(y_known, known, mask["seed"])
-            error = estimates[hidden] - y[hidden]
-            runs.append({**labels, "method": name, "outcome": outcome, "iterations": iterations, "n_test": int(hidden.sum()), "unreachable_same_road": len(unreachable), "mae": float(np.mean(np.abs(error))), "rmse": float(np.sqrt(np.mean(error ** 2)))})
+            error, error_raw = estimates[hidden] - y[hidden], np.exp(estimates[hidden]) - np.exp(y[hidden])
+            runs.append({**labels, "method": name, "outcome": outcome, "iterations": iterations, "n_test": int(hidden.sum()), "unreachable_same_road": len(unreachable), "mae": float(np.mean(np.abs(error))), "rmse": float(np.sqrt(np.mean(error ** 2))), "mae_raw": float(np.mean(np.abs(error_raw))), "rmse_raw": float(np.sqrt(np.mean(error_raw ** 2)))})
             predictions.append(pd.DataFrame({**labels, "method": name, "count_point_id": ids[hidden], "estimate": estimates[hidden], "observed": y[hidden]}))
         print(f"\r{i + 1}/{len(masks)} masks, {time.perf_counter() - start:.0f} s", end="", flush=True)
     print()
@@ -127,19 +141,22 @@ def main(point_set="637"):
     pd.concat(predictions, ignore_index=True).to_csv(out_predictions, index=False)
 
     pd.set_option("display.width", 200)
-    print("Mean errors over the converged runs (log traffic):")
-    print(summarise(runs, by=("mask_type", "missing", "method")).round(3).to_string())
+    print("Mean errors over the converged runs (log traffic, and vehicles per day as mae_raw / rmse_raw):")
+    print(summarise(runs, by=("mask_type", "missing", "method"), metrics=("mae", "rmse", "mae_raw", "rmse_raw")).round(3).to_string())
 
     tests = []
+    names = set(runs["method"])
     for mask_type, group in runs.groupby("mask_type", sort=False):
-        for ours, baseline in COMPARISONS:
-            table = paired_test(group, {"method": ours}, {"method": baseline})
-            tests.append(table.assign(mask_type=mask_type, ours=ours, baseline=baseline))
+        for metric in METRICS:
+            for ours, baseline in COMPARISONS:
+                if ours in names and baseline in names:
+                    table = paired_test(group, {"method": ours}, {"method": baseline}, metric=metric).rename(columns={f"{metric}_a": "value_a", f"{metric}_b": "value_b"})
+                    tests.append(table.assign(mask_type=mask_type, metric=metric, ours=ours, baseline=baseline))
     tests = pd.concat(tests, ignore_index=True)
-    tests["p_holm"] = tests.groupby(["mask_type", "ours"])["p_value"].transform(holm)
-    tests = tests[["mask_type", "missing", "ours", "baseline", "pairs", "mae_a", "mae_b", "difference", "a_better", "p_value", "p_holm"]]
+    tests["p_holm"] = tests.groupby(["mask_type", "missing", "metric", "ours"])["p_value"].transform(holm)
+    tests = tests[["mask_type", "metric", "missing", "ours", "baseline", "pairs", "value_a", "value_b", "difference", "a_better", "p_value", "p_holm"]]
     tests.to_csv(out_tests, index=False)
-    print("\nPaired Wilcoxon tests over the 10 masks (negative difference = a is better, Holm-corrected within each method and mask type):")
+    print("\nPaired Wilcoxon tests over the 10 masks (negative difference = a is better, Holm-corrected within each method, metric, mask type and missing share):")
     print(tests.round(4).to_string(index=False))
     print(f"\nSaved {out_runs}, {out_predictions} and {out_tests}")
 

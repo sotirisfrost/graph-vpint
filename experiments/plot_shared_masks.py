@@ -9,17 +9,19 @@ from experiments.prepare.london_data import load_london
 from experiments.evaluate.run_shared_masks import POINT_SETS
 
 BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = "#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"
-GREY, LIGHT = "#52514e", "#c3c2b7"
+GREY, LIGHT, BROWN = "#52514e", "#c3c2b7", "#8c6d31"
 
 METHODS = {
-    "road-aware road graph": ("Graph VPint road-aware, road graph (ours)", BLUE, "-"),
+    "road-aware OSM prior": ("Graph VPint road-aware, OSM prior (ours)", BLUE, "-"),
+    "road-aware road graph": ("Graph VPint road-aware, road prior (ours)", BROWN, "-"),
     "SD road graph": ("Graph VPint SD, road graph (ours)", AQUA, "-"),
     "WP-additive road graph": ("Graph VPint WP-additive, road graph (ours)", ORANGE, "-"),
     "SD straight-line graph": ("Graph VPint SD, 16 nearest (ours)", VIOLET, "-"),
     "same-road mean": ("same-road mean", MAGENTA, "--"),
     "feature alone": ("feature alone (category average)", RED, "--"),
     "kriging + feature": ("kriging + feature", YELLOW, "--"),
-    "IDW": ("IDW", GREEN, "--")
+    "OSM forest": ("OSM forest (no propagation)", GREEN, "--"),
+    "IDW": ("IDW", GREY, "--")
 }
 
 GRAPHS = {f"{mode} k={k}": (colour, line) for k, colour in ((4, GREEN), (8, YELLOW), (16, VIOLET)) for mode, line in (("symmetric", "-"), ("mutual", "--"))}
@@ -34,16 +36,17 @@ def style(ax, title):
     ax.spines[["top", "right"]].set_visible(False)
 
 
-def figure_mae(runs):
-    """MAE against % missing for every method, random gaps (left) and clustered gaps (right)."""
-    table = summarise(runs, by=("mask_type", "method", "missing")).reset_index()
+def figure_mae(runs, metric="mae"):
+    """MAE (log traffic, or vehicles per day with metric="mae_raw") against % missing for every method, random gaps (left) and clustered gaps (right)."""
+    table = summarise(runs, by=("mask_type", "method", "missing"), metrics=(metric,)).reset_index()
     fig, axes = plt.subplots(1, 2, figsize=(12, 5), sharey=True)
     for ax, mask_type in zip(axes, ("random", "clustered")):
         for method, (label, colour, line) in METHODS.items():
             rows = table[(table["mask_type"] == mask_type) & (table["method"] == method)].sort_values("missing")
-            ax.errorbar(100 * rows["missing"], rows["mae"], yerr=rows["mae_sd"], label=label, color=colour, linestyle=line, marker="o" if line == "-" else "s", markersize=6, linewidth=2, capsize=3, elinewidth=1)
+            if len(rows):
+                ax.errorbar(100 * rows["missing"], rows[metric], yerr=rows[f"{metric}_sd"], label=label, color=colour, linestyle=line, marker="o" if line == "-" else "s", markersize=6, linewidth=2, capsize=3, elinewidth=1)
         style(ax, f"{mask_type.capitalize()} gaps")
-    axes[0].set_ylabel("MAE (log traffic), mean ± sd over 10 masks")
+    axes[0].set_ylabel(f"MAE ({'vehicles per day' if metric == 'mae_raw' else 'log traffic'}), mean ± sd over 10 masks")
     fig.tight_layout()
     fig.legend(*axes[0].get_legend_handles_labels(), fontsize=8, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=3, frameon=False)
     return fig
@@ -127,7 +130,7 @@ def main(point_set="637"):
     out.mkdir(parents=True, exist_ok=True)
     runs = pd.read_csv(results / "shared_runs.csv")
     masks, _ = load_masks(mask_file)
-    figures = {"shared_masks_mae.png": figure_mae(runs), "ablation_update_rule.png": figure_ablation(runs), "shared_masks_examples.png": figure_masks(load_london(measured_only=measured_only), masks)}
+    figures = {"shared_masks_mae.png": figure_mae(runs), "shared_masks_mae_vehicles_per_day.png": figure_mae(runs, "mae_raw"), "ablation_update_rule.png": figure_ablation(runs), "shared_masks_examples.png": figure_masks(load_london(measured_only=measured_only), masks)}
     if (results / "graph_sensitivity.csv").exists():
         sensitivity = pd.read_csv(results / "graph_sensitivity.csv")
         figures.update({"graph_sensitivity_mae.png": figure_graphs(sensitivity), "graph_unreachable.png": figure_unreachable(sensitivity)})
