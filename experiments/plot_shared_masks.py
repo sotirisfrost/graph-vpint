@@ -106,6 +106,28 @@ def figure_unreachable(sensitivity):
     return fig
 
 
+def figure_wp_radius(wp_runs):
+    """RQ1: spectral radius of every graph WP-MRP run (one dot per mask), coloured by whether it converged, road graph (left) and symmetric k=16 (right)."""
+    variants = ["raw ratio unconstrained", "log ratio unconstrained", "raw ratio reciprocal", "log ratio reciprocal"]
+    fig, axes = plt.subplots(1, 2, figsize=(12, 4.5), sharey=True)
+    for ax, graph in zip(axes, sorted(wp_runs["graph"].unique(), key=lambda g: g != "road graph")):
+        for x, variant in enumerate(variants):
+            part = wp_runs[wp_runs["method"] == f"WP-MRP {variant}, {graph}"]
+            ax.scatter(x + np.linspace(-0.25, 0.25, len(part)), part["radius"], s=14, color=np.where(part["outcome"] == "tolerance", BLUE, ORANGE), zorder=3)
+        ax.axhline(1.0, color=GREY, linestyle="--", linewidth=1)
+        ax.set_yscale("log")
+        ax.set_xticks(range(len(variants)), [v.replace(" ratio ", " ratio\n") for v in variants])
+        ax.set_title(f"WP-MRP, {graph}", loc="left", fontsize=11)
+        ax.grid(alpha=0.3)
+        ax.spines[["top", "right"]].set_visible(False)
+    axes[0].set_ylabel("spectral radius (log scale)")
+    axes[0].scatter([], [], color=BLUE, label="converged")
+    axes[0].scatter([], [], color=ORANGE, label="did not converge")
+    axes[0].legend(fontsize=8, frameon=False)
+    fig.tight_layout()
+    return fig
+
+
 def figure_masks(df, masks):
     """Where the hidden points are: one random and one clustered mask at 50% missing."""
     coords = df[["easting", "northing"]].to_numpy(dtype=float) / 1000
@@ -134,6 +156,8 @@ def main(point_set="637"):
     if (results / "graph_sensitivity.csv").exists():
         sensitivity = pd.read_csv(results / "graph_sensitivity.csv")
         figures.update({"graph_sensitivity_mae.png": figure_graphs(sensitivity), "graph_unreachable.png": figure_unreachable(sensitivity)})
+    if (results / "wp_mrp_runs.csv").exists():
+        figures["wp_mrp_radius.png"] = figure_wp_radius(pd.read_csv(results / "wp_mrp_runs.csv"))
     for name, fig in figures.items():
         fig.savefig(out / name, dpi=150, bbox_inches="tight")
     print(f"Saved {', '.join(figures)} to {out}")
