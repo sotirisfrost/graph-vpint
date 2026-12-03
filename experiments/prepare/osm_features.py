@@ -130,13 +130,27 @@ selected_layers = {
     "traffic": "gis_osm_traffic_free_1.shp"
 }
 
-def load_osm_data(osm_dir):
-    """Load projected OSM layers, deduplicated POIs, and the coverage boundary."""
+def load_osm_data(osm_dir, *, bbox=None, boundary=None):
+    """Load OSM layers and deduplicated POIs.
+
+    bbox is in the source shapefiles' CRS (WGS84 for Geofabrik).
+    An optional boundary must be a Shapely geometry in EPSG:27700.
+    All numbered parts of split shapefiles are included.
+    The default preserves compatibility with the London pilot notebooks.
+    """
     osm_dir = Path(osm_dir)
-    layers_projected = {
-        name: gpd.read_file(osm_dir / filename).to_crs(TARGET_CRS)
-        for name, filename in selected_layers.items()
-    }
+    layers_projected = {}
+    for name, filename in selected_layers.items():
+        pattern = filename.removesuffix("1.shp") + "*.shp"
+        paths = sorted(osm_dir.glob(pattern))
+        if not paths:
+            raise FileNotFoundError(f"Missing OSM layer: {pattern} in {osm_dir}")
+        parts = [gpd.read_file(path, bbox=bbox).to_crs(TARGET_CRS)
+                 for path in paths]
+        layers_projected[name] = gpd.GeoDataFrame(
+            pd.concat(parts, ignore_index=True),
+            geometry="geometry", crs=TARGET_CRS
+        )
     pois_points = layers_projected["pois_points"]
     pois_polygons = layers_projected["pois_polygons"]
 
@@ -231,8 +245,10 @@ def load_osm_data(osm_dir):
         crs=TARGET_CRS
     )
 
-    boundary = gpd.read_file(osm_dir / "greater-london.geojson").to_crs(TARGET_CRS)
-    return layers_projected, pois_combined, boundary.geometry.union_all()
+    if boundary is None:
+        boundary = (gpd.read_file(osm_dir / "greater-london.geojson")
+                    .to_crs(TARGET_CRS).geometry.union_all())
+    return layers_projected, pois_combined, boundary
 
 
 def extract_building_count(neighbourhoods, buildings):
