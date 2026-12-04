@@ -1,0 +1,11 @@
+Mask index,Type,Missing fraction,Seed,Representation,Radius,Candidate,Variant,Training edges,Training runtime,runtime,iterations,converged,stop_reason,isolated_nodes,unreachable_nodes,success,n_evaluated,MAE,RMSE
+53,clustered,0.8,3,graph,1000,RF_depth_None,Reciprocal,286,0.18164195795543492,0.0011158748529851437,56,True,tolerance,0.0,0.0,True,510.0,19167.366520947107,27734.920856714045
+53,clustered,0.8,3,graph,1000,DT_depth_3,Unconstrained,286,,,0,False,model_selection_failure,,,False,,,
+53,clustered,0.8,3,grid_1000m,1000,SVR_C_1,Reciprocal,52,0.014213291928172112,0.01247533317655325,523,True,tolerance,0.0,0.0,True,510.0,19732.328356482856,28466.43369905373
+53,clustered,0.8,3,grid_1000m,1000,DT_depth_3,Unconstrained,52,,,0,False,model_selection_failure,,,False,,,
+53,clustered,0.8,3,grid_2000m,1000,SVR_C_1,Reciprocal,102,0.008147999877110124,0.0036988339852541685,252,True,tolerance,0.0,0.0,True,510.0,19443.161121689045,29113.878127207485
+53,clustered,0.8,3,grid_2000m,1000,DT_depth_3,Unconstrained,102,,,0,False,model_selection_failure,,,False,,,
+53,clustered,0.8,3,grid_250m,1000,DT_depth_3,Reciprocal,0,,,0,False,no_training_edges,,,False,,,
+53,clustered,0.8,3,grid_250m,1000,DT_depth_3,Unconstrained,0,,,0,False,no_training_edges,,,False,,,
+53,clustered,0.8,3,grid_500m,1000,SVR_C_1,Reciprocal,32,0.04201633296906948,0.04903687513433397,834,True,tolerance,0.0,0.0,True,510.0,18629.52343398689,26955.497897396155
+53,clustered,0.8,3,grid_500m,1000,DT_depth_3,Unconstrained,32,,,0,False,model_selection_failure,,,False,,,
