@@ -27,7 +27,7 @@ def graphs(coords, road_names):
 
 
 def osm_matrix(df):
-    """The 24 OSM features within WP_RADIUS m of every count point (Sude, notebook 03), in table order."""
+    """The 24 OSM features within WP_RADIUS m of every count point (notebook 03), in table order."""
     table = pd.read_csv(OSM_FEATURES / f"london_osm_features_{WP_RADIUS}m.csv").set_index("count_point_id").drop(columns="osm_coverage")
     return table.loc[df["count_point_id"]].to_numpy(dtype=float)
 

@@ -7,7 +7,7 @@ Extending VPint ([Arp et al., 2022](https://link.springer.com/article/10.1007/s1
 
 ## Data
 
-We use the UK Department for Transport road traffic counts for the London region (637 count points measured on their own link in 2024, 709 counted points for the sensitivity run) and OpenStreetMap features around each count point and grid cell (Geofabrik Greater London extract, 1 January 2024). See [`data/README.md`](data/README.md) for what to download and where to put it, and [`notebooks/01_data_exploration.ipynb`](notebooks/01_data_exploration.ipynb) for why we chose London. The OSM feature tables in `data/processed/osm_features/` are committed, so the raw map data is only needed to extract them again.
+We use the UK Department for Transport road traffic counts for the London region (637 count points measured on their own link in 2024, 709 counted points for the sensitivity run) and OpenStreetMap features around each count point and grid cell (Geofabrik England extract, 1 January 2024, so every buffer around a point or grid cell is fully covered). See [`data/README.md`](data/README.md) for what to download and where to put it, and [`notebooks/01_data_exploration.ipynb`](notebooks/01_data_exploration.ipynb) for why we chose London. The OSM feature tables in `data/processed/osm_features_england_240101/` are committed (the older Greater London tables in `data/processed/osm_features/` are not used any more), so the raw map data is only needed to extract them again.
 
 ## Setup
 
@@ -34,7 +34,7 @@ Docker is not needed for anything else: propagation, the experiments and reading
 | Folder | Contents |
 |---|---|
 | `data/` | Downloaded CSVs (not committed) and a README on where to get them |
-| `notebooks/` | 01 data exploration, 02 grid VPint, 03 OSM features, 04 WP-MRP weight learning, 06 graphs and masks, 07 Graph VPint live demo, 08 results |
+| `notebooks/` | 01 data exploration, 02 grid VPint, 03 OSM features, 04 WP-MRP weight learning, 05 RQ2 graph vs grid, 06 graphs and masks, 07 Graph VPint live demo, 08 all results |
 | `graph_vpint/` | Our method: graph construction, propagation (SD-MRP, WP-MRP, WP-additive, road-aware), tuning, convergence check (spectral radius), masks, priors, paired tests, grid construction and aggregation (`grid_utils.py`), WP-MRP weight learning (`weight_learning.py`) and the reciprocal correction (`stability.py`) |
 | `baselines/` | Feature alone, IDW, kriging, same-road mean |
 | `experiments/prepare/` | Loading the London points and OSM features, the shared test and tuning masks, the pilot split for the grid comparison, OSM feature extraction (`osm_features.py`) |
@@ -43,6 +43,7 @@ Docker is not needed for anything else: propagation, the experiments and reading
 | `masks/` | Shared test masks, tuning masks and the pilot split |
 | `results/results_637/` | Main results on the 637 count points measured on their own link (tuning, figures, tables) |
 | `results/results_709/` | Sensitivity run on all 709 counted points |
+| `results/rq2/` | RQ2 graph vs grid runs from notebook 05 (cached, the notebook reuses them) |
 
 ## Running
 

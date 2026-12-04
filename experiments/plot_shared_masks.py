@@ -7,6 +7,7 @@ from graph_vpint.masks import load_masks
 from graph_vpint.analysis import summarise
 from experiments.prepare.london_data import load_london
 from experiments.evaluate.run_shared_masks import POINT_SETS
+from experiments.export_tables import rq2_runs
 
 BLUE, ORANGE, AQUA, YELLOW, MAGENTA, GREEN, VIOLET, RED = "#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"
 GREY, LIGHT, BROWN = "#52514e", "#c3c2b7", "#8c6d31"
@@ -128,6 +129,23 @@ def figure_wp_radius(wp_runs):
     return fig
 
 
+def figure_rq2(runs):
+    """RQ2: raw MAE against % missing for SD-MRP on the kNN k=8 graph and four grids, next to the road graph, random gaps (left) and clustered gaps (right)."""
+    lines = {"SD-MRP, grid 250 m": (YELLOW, "--"), "SD-MRP, grid 500 m": (MAGENTA, "--"), "SD-MRP, grid 1000 m": (RED, "--"), "SD-MRP, grid 2000 m": (GREY, "--"), "SD-MRP, kNN k=8 graph": (VIOLET, "-"), "Road-category mean": (LIGHT, ":"), "SD-MRP raw, road graph": (AQUA, "-"), "road-aware OSM prior": (BLUE, "-")}
+    table = runs.groupby(["mask_type", "method", "missing"])["mae_raw"].agg(["mean", "std"]).reset_index()
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5), sharey=True)
+    for ax, mask_type in zip(axes, ("random", "clustered")):
+        for method, (colour, line) in lines.items():
+            rows = table[(table["mask_type"] == mask_type) & (table["method"] == method)].sort_values("missing")
+            if len(rows):
+                ax.errorbar(100 * rows["missing"], rows["mean"], yerr=rows["std"], label=method, color=colour, linestyle=line, marker="o", markersize=5, linewidth=2, capsize=3, elinewidth=1)
+        style(ax, f"{mask_type.capitalize()} gaps")
+    axes[0].set_ylabel("MAE (vehicles per day), mean ± sd over 10 masks")
+    fig.tight_layout()
+    fig.legend(*axes[0].get_legend_handles_labels(), fontsize=8, loc="upper center", bbox_to_anchor=(0.5, 0.0), ncol=3, frameon=False)
+    return fig
+
+
 def figure_masks(df, masks):
     """Where the hidden points are: one random and one clustered mask at 50% missing."""
     coords = df[["easting", "northing"]].to_numpy(dtype=float) / 1000
@@ -156,6 +174,8 @@ def main(point_set="637"):
     if (results / "graph_sensitivity.csv").exists():
         sensitivity = pd.read_csv(results / "graph_sensitivity.csv")
         figures.update({"graph_sensitivity_mae.png": figure_graphs(sensitivity), "graph_unreachable.png": figure_unreachable(sensitivity)})
+    if (results.parent / "rq2" / "sd_mrp.csv").exists() and point_set == "637":
+        figures["rq2_graph_vs_grid.png"] = figure_rq2(rq2_runs(results))
     if (results / "wp_mrp_runs.csv").exists():
         figures["wp_mrp_radius.png"] = figure_wp_radius(pd.read_csv(results / "wp_mrp_runs.csv"))
     for name, fig in figures.items():

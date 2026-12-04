@@ -10,11 +10,11 @@ MASKS = ROOT / "masks" / "london_2024.npz"
 PILOT = {"mask_type": "random", "missing": 0.5, "seed": 0}
 OUT_MASK = ROOT / "masks" / "pilot.npz"
 OUT_PREDICTIONS = RESULTS / "pilot_predictions_graph.csv"
-GRAPH_OF = {"SD road graph": "sd_road", "WP-additive road graph": "wp_road", "SD straight-line graph": "straight"}  # our methods and the graph each one uses (tuned settings from run_shared_masks)
+GRAPH_OF = {"SD road graph": "sd_road", "WP-additive road graph": "wp_road", "SD straight-line graph": "straight"}
 
 
 def main():
-    """Save the pilot split and our predictions on it with the tuned settings, for Sude's RQ2 comparison."""
+    """Save the pilot split and our predictions on it with the tuned settings, for the RQ2 comparison."""
     df = load_london(log_scale=True)
     ids = df["count_point_id"].to_numpy()
     masks, mask_ids = load_masks(MASKS)

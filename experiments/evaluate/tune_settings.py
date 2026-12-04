@@ -18,7 +18,7 @@ ROAD_KS = (1, 2, 3, 4, 1000) # 1000 -> every point on same road
 LINK_KS = (0, 2, 4) # straight-line links added to road graph (0 -> road graph only)
 KNN_KS = (4, 8, 16) # straight-line k-nearest neighbours for SD and IDW
 VARIOGRAMS = ("spherical", "exponential", "gaussian") # variogram models for kriging and kriging + feature
-OSM_RADII = (250, 500, 1000) # neighbourhood radius of the OSM features (Sude, notebook 03)
+OSM_RADII = (250, 500, 1000) # neighbourhood radius of OSM features
 
 
 def tuning_masks(df, walk_graph):

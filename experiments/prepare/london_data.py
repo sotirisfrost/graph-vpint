@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[2]
 RESULTS = ROOT / "results" / "results_637"
 MEASURED = ("Manual count", "Automatic counter")
 UNNAMED_ROADS = ("U", "C") # DfT labels shared by many unrelated minor roads (not road names)
-OSM_FEATURES = ROOT / "data" / "processed" / "osm_features"
+OSM_FEATURES = ROOT / "data" / "processed" / "osm_features_england_240101" # England extract of 1 Jan 2024 (full coverage around every point)
 
 
 def load_london(year=2024, log_scale=True, measured_only=True):
